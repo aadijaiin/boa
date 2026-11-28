@@ -112,3 +112,36 @@ body {
 .bubble { position: relative; }
 .bubble::after { content: ""; position: absolute; left: 50%; bottom: -5px; transform: translateX(-50%) rotate(45deg); width: 9px; height: 9px; background: inherit; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 @media (prefers-reduced-motion: reduce) { .px-body { animation: none !important; } }
+
+/* ---- the office on the landing page (all names start with ofc-) ---- */
+@keyframes ofc-drift { 0%, 100% { transform: translate(0); } 50% { transform: translate(14px); } }
+.ofc-cloud-a { animation: ofc-drift 40s steps(20, end) infinite; }
+.ofc-cloud-b { animation: ofc-drift 55s steps(24, end) infinite reverse; }
+
+.ofc-door { transform-box: fill-box; transform-origin: 0 50%; transition: transform 0.5s steps(4, end); }
+
+@keyframes ofc-type { 0% { transform: scaleX(0); } 70%, 100% { transform: scaleX(1); } }
+.ofc-type { transform-box: fill-box; transform-origin: 0 50%; animation: ofc-type 2.4s steps(6, end) infinite; }
+
+@keyframes ofc-blink { 50% { opacity: 0; } }
+.ofc-blink { animation: ofc-blink 1s step-end infinite; }
+
+@keyframes ofc-steam { 0% { transform: translateY(0); opacity: 0; } 30% { opacity: 0.9; } 100% { transform: translateY(-7px); opacity: 0; } }
+.ofc-steam { opacity: 0; }
+.ofc-steam.is-on { animation: ofc-steam 1.4s steps(5, end) infinite; }
+
+@keyframes ofc-zzz { 0% { opacity: 0; transform: translate(0, 0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(4px, -8px); } }
+.ofc-zzz { animation: ofc-zzz 2.6s steps(6, end) infinite; }
+
+@keyframes ofc-bar { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(1); } }
+.ofc-bar { transform-box: fill-box; transform-origin: 50% 100%; animation: ofc-bar 6s steps(8, end) infinite; }
+
+@keyframes ofc-sway { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(3deg); } }
+.ofc-sway { transform-box: fill-box; transform-origin: 50% 100%; animation: ofc-sway 4.6s steps(3, end) infinite reverse; }
+
+@keyframes ofc-print { 0% { transform: translateY(8px); } 100% { transform: none; } }
+.ofc-print { animation: ofc-print 1.4s steps(7, end) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ofc-cloud-a, .ofc-cloud-b, .ofc-type, .ofc-blink, .ofc-steam.is-on, .ofc-zzz, .ofc-bar, .ofc-sway, .ofc-print { animation: none !important; }
+}
