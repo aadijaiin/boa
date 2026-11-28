@@ -36,7 +36,9 @@ export async function chat(messages: Msg[], opts: { temperature?: number; maxTok
       temperature: opts.temperature ?? 0.2,
       max_tokens: opts.maxTokens ?? 700,
     });
-    return r.choices[0]?.message?.content?.trim() || null;
+    // reasoning models (Nemotron, DeepSeek) may prepend a <think> block — drop it
+    const text = r.choices[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    return text || null;
   } catch (e) {
     console.warn("[nim] chat failed:", (e as Error).message);
     return null;
