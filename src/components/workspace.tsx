@@ -33,7 +33,7 @@ export function Workspace({ id }: { id: string }) {
   const [resetting, setResetting] = useState(false);
 
   useEffect(() => {
-    api<{ companies: { id: string; name: string }[] }>("/api/companies").then((r) => setCompanies(r.companies)).catch(() => {});
+    api<{ companies: { id: string; name: string; onboarded: number }[] }>("/api/companies").then((r) => setCompanies(r.companies.filter((c) => c.onboarded))).catch(() => {});
   }, [id]);
 
   const setTab = (t: string) => router.replace(`/c/${id}${t === "canvas" ? "" : `?tab=${t}`}`);

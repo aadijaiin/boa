@@ -1,0 +1,149 @@
+{
+  "kind": "contract",
+  "records": [
+    {
+      "contract_id": "YTA-MSA-2025-114",
+      "counterparty": "Yotta Data Services",
+      "title": "Yotta Shakti Cloud — Master Services Agreement",
+      "terms": {
+        "idle_billable": true,
+        "subsidy_pct": 40,
+        "rate": 15500
+      },
+      "clauses": [
+        {
+          "id": "3.1",
+          "title": "Rates",
+          "text": "8× H100 SXM nodes are billed at ₹15,500 per node-hour."
+        },
+        {
+          "id": "4.1",
+          "title": "Metering increment",
+          "text": "Usage is metered in one-hour increments; a started hour is billable."
+        },
+        {
+          "id": "4.2",
+          "title": "Termination ends billing",
+          "text": "Charges stop when the Customer terminates the instance through the console or API."
+        },
+        {
+          "id": "4.3",
+          "title": "Idle time",
+          "text": "Time an instance is running but not executing workloads is billable."
+        },
+        {
+          "id": "9.2",
+          "title": "IndiaAI Mission subsidy",
+          "text": "Compute allocated under the IndiaAI Mission is invoiced net of the 40% government subsidy."
+        }
+      ]
+    },
+    {
+      "contract_id": "E2E-SA-2026-007",
+      "counterparty": "E2E Networks",
+      "title": "E2E Networks — Cloud GPU Service Agreement",
+      "terms": {
+        "idle_billable": true,
+        "rate": 9800
+      },
+      "clauses": [
+        {
+          "id": "3.1",
+          "title": "Rates",
+          "text": "8× H200 nodes at ₹9,800 per node-hour."
+        },
+        {
+          "id": "4.2",
+          "title": "Termination ends billing",
+          "text": "Billing ends at instance deletion."
+        },
+        {
+          "id": "4.3",
+          "title": "Idle time",
+          "text": "Reserved instances are billable while running, whether or not in use."
+        }
+      ]
+    },
+    {
+      "contract_id": "AWS-EDP-2026",
+      "counterparty": "Amazon Web Services",
+      "title": "AWS Enterprise Discount Program",
+      "terms": {
+        "idle_billable": true,
+        "rate": 8200
+      },
+      "clauses": [
+        {
+          "id": "3.1",
+          "title": "Rates",
+          "text": "p5.48xlarge at ₹8,200 per instance-hour after EDP discount."
+        },
+        {
+          "id": "4.2",
+          "title": "Termination ends billing",
+          "text": "Billing stops on instance termination."
+        }
+      ]
+    },
+    {
+      "contract_id": "SRV-ENT-031",
+      "counterparty": "Meridian Bank",
+      "title": "Sarvam API — Enterprise Order Form (Meridian Bank)",
+      "terms": {
+        "min_commit_m": 0
+      },
+      "clauses": [
+        {
+          "id": "2.1",
+          "title": "Usage fees",
+          "text": "Sarvam-M and Bulbul API usage at ₹600 per million tokens, measured by Sarvam's API gateway."
+        },
+        {
+          "id": "2.3",
+          "title": "Measurement",
+          "text": "Sarvam's gateway logs are the system of record for usage."
+        }
+      ]
+    },
+    {
+      "contract_id": "SRV-ENT-044",
+      "counterparty": "Nimbus Telecom",
+      "title": "Sarvam API — Enterprise Order Form (Nimbus Telecom)",
+      "terms": {
+        "min_commit_m": 3000
+      },
+      "clauses": [
+        {
+          "id": "2.1",
+          "title": "Usage fees",
+          "text": "₹600 per million tokens."
+        },
+        {
+          "id": "2.3",
+          "title": "Minimum commitment",
+          "text": "Customer commits to 3,000M tokens per month; shortfall is billed at the same rate."
+        }
+      ]
+    },
+    {
+      "contract_id": "SRV-ENT-052",
+      "counterparty": "Swasthya Health",
+      "title": "Sarvam API — Order Form (Swasthya Health)",
+      "terms": {
+        "min_commit_m": 0
+      },
+      "clauses": [
+        {
+          "id": "2.1",
+          "title": "Usage fees",
+          "text": "Sarvam-M and Bulbul API usage at ₹600 per million tokens, measured by Sarvam's API gateway."
+        },
+        {
+          "id": "2.3",
+          "title": "Measurement",
+          "text": "Sarvam's gateway logs are the system of record for usage."
+        }
+      ]
+    }
+  ]
+}

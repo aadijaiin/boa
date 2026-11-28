@@ -1,0 +1,18 @@
+{
+  "company": "Amul",
+  "disclaimer": "Simulated demo. Not affiliated with Amul / GCMMF; every record is made up.",
+  "files": [
+    "contracts.json",
+    "chilling-centre-lab-tests.csv",
+    "dms-secondary-sales.csv",
+    "telematics-trips.csv",
+    "gstr-2b.csv",
+    "society-milk-bills.csv",
+    "distributor-scheme-claims.csv",
+    "freight-invoices.csv",
+    "past-payables-6-months.csv",
+    "past-judgement-calls.csv",
+    "erp-replica.sqlite",
+    "finance-notes.md"
+  ]
+}

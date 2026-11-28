@@ -1,0 +1,4 @@
+Invoice Number,Customer,Billing Period,Tokens (M),Rate per M,Invoice Amount,Contract
+SRV-INV-2610-031,Meridian Bank,Oct 2026,8200,600,4920000,SRV-ENT-031
+SRV-INV-2610-044,Nimbus Telecom,Oct 2026,3000,600,1800000,SRV-ENT-044
+SRV-INV-2610-052,Swasthya Health,Oct 2026,1260,600,756000,SRV-ENT-052

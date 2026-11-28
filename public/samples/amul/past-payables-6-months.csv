@@ -1,0 +1,13 @@
+ref,vendor,kind,variance,outcome,period
+H-1,Gujarat Polyfilms,three_way,4200,accepted,May 2026
+H-2,Anand Cartons,three_way,8800,accepted,Jun 2026
+H-3,Patel Cold Chain,three_way,12500,accepted,Jul 2026
+H-4,Gujarat Polyfilms,three_way,19000,accepted,Aug 2026
+H-5,Anand Cartons,three_way,21000,accepted,Sep 2026
+H-6,Patel Cold Chain,three_way,6400,accepted,Oct 2026
+H-7,Gujarat Polyfilms,three_way,24500,accepted,May 2026
+H-8,Anand Cartons,three_way,15800,accepted,Jun 2026
+H-9,Gujarat Polyfilms,three_way,48000,disputed,Jun 2026
+H-10,Patel Cold Chain,three_way,130000,disputed,Jul 2026
+H-11,Anand Cartons,three_way,62000,disputed,Sep 2026
+H-12,Gujarat Polyfilms,three_way,91000,disputed,Oct 2026

@@ -170,7 +170,7 @@ function Ask({ companyId, suggestions, agent, workItemId, placeholder }: { compa
   useEffect(() => {
     api<{ messages: Msg[] }>(`/api/c/${companyId}/ask${workItemId ? `?wi=${workItemId}` : ""}`).then((r) => setMsgs(r.messages.filter((m) => m.role !== "outbound"))).catch(() => {});
   }, [companyId, workItemId]);
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth" }), [msgs]);
+  useEffect(() => { void end.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
   const send = async (text: string) => {
     if (!text.trim() || busy) return;
     setBusy(true);

@@ -1,0 +1,47 @@
+{
+  "kind": "contract",
+  "records": [
+    {
+      "contract_id": "PROC-PRICE-2026-11",
+      "counterparty": "Village dairy societies",
+      "title": "Milk procurement price chart, Nov 2026",
+      "terms": {
+        "fat_rate": 800,
+        "snf_rate": 530
+      },
+      "clauses": [
+        {
+          "id": "1",
+          "title": "Price basis",
+          "text": "Payment = kg fat × ₹800 + kg SNF × ₹530, at 1.03 kg per litre."
+        },
+        {
+          "id": "3",
+          "title": "Quality of record",
+          "text": "Fat and SNF are as tested at the chilling centre; society counter readings are indicative only."
+        }
+      ]
+    },
+    {
+      "contract_id": "TRN-2026-019",
+      "counterparty": "Patel Cold Chain Logistics",
+      "title": "Reefer transport contract — Patel Cold Chain",
+      "terms": {
+        "rate_per_km": 46,
+        "surcharge_allowed": false
+      },
+      "clauses": [
+        {
+          "id": "2",
+          "title": "Rate",
+          "text": "₹46 per loaded km for 9-tonne reefer trucks, as recorded by vehicle telematics."
+        },
+        {
+          "id": "5",
+          "title": "All-inclusive",
+          "text": "The rate includes refrigeration, fuel and tolls; no surcharges apply unless agreed in writing."
+        }
+      ]
+    }
+  ]
+}

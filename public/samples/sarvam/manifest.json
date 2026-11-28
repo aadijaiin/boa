@@ -1,0 +1,17 @@
+{
+  "company": "Sarvam AI",
+  "disclaimer": "Simulated demo. Not affiliated with Sarvam AI; every record is made up.",
+  "files": [
+    "contracts.json",
+    "cluster-instance-lifecycle.csv",
+    "provider-usage-meter.csv",
+    "slurm-sacct-export.csv",
+    "api-gateway-usage.csv",
+    "gstr-2b.csv",
+    "gpu-invoice-lines.csv",
+    "customer-invoices.csv",
+    "past-payables-6-months.csv",
+    "tally-purchase-vouchers.xml",
+    "finance-notes.md"
+  ]
+}

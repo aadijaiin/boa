@@ -56,4 +56,5 @@ export const CANONICAL: Record<string, { label: string; key: string; fields: str
   freight_invoice: { label: "Freight invoice", key: "invoice_no", fields: ["invoice_no", "transporter", "period", "trips", "km", "rate_per_km", "surcharge", "amount", "contract_id"] },
   trip_log: { label: "Trip log", key: "trip_id", fields: ["trip_id", "transporter", "period", "km"] },
   ledger_history: { label: "Past payables", key: "ref", fields: ["ref", "vendor", "kind", "variance", "outcome", "period"] },
+  precedent: { label: "Past judgement call", key: "ref", fields: ["ref", "kind", "note", "type", "value", "period", "title"] },
 };

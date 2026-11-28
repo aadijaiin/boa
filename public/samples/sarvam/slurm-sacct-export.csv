@@ -1,0 +1,7 @@
+JobID,NodeList,Account,Elapsed Hours
+JOB-88121,yta-h100-n17,Pre-training,412
+JOB-88177,yta-h100-n17,Pre-training,148
+JOB-88002,yta-h100-n09,Speech,690
+JOB-88310,e2e-h200-04,Fine-tuning,330
+JOB-88455,aws-p5-21,Inference,94
+JOB-88501,yta-h100-n22,Pre-training,470

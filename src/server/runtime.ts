@@ -78,7 +78,9 @@ function save(wi: WorkItem, patch: Partial<WorkItem> & { stateObj?: any }) {
 
 export function caseCode(companyId: string) {
   const fixed: Record<string, string> = { sarvam: "SV", amul: "AM" };
-  return fixed[companyId] ?? companyId.replace(/[^a-z]/gi, "").slice(0, 2).toUpperCase().padEnd(2, "X");
+  if (fixed[companyId]) return fixed[companyId];
+  const words = companyId.split("-").filter((w) => /^[a-z]/i.test(w));
+  return (words.length > 1 ? words.map((w) => w[0]).join("").slice(0, 3) : companyId.replace(/[^a-z]/gi, "").slice(0, 3)).toUpperCase().padEnd(2, "X");
 }
 
 export function nextWorkItemId(companyId: string) {

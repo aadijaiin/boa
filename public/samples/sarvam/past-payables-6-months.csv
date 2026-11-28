@@ -1,0 +1,16 @@
+ref,vendor,kind,variance,outcome,period
+H-1,Yotta,gpu_invoice,12000,accepted,May 2026
+H-2,E2E,gpu_invoice,18400,accepted,Jun 2026
+H-3,AWS,gpu_invoice,26000,accepted,Jul 2026
+H-4,Yotta,gpu_invoice,31000,accepted,Aug 2026
+H-5,E2E,gpu_invoice,9000,accepted,Sep 2026
+H-6,AWS,gpu_invoice,44000,accepted,Oct 2026
+H-7,Yotta,gpu_invoice,47500,accepted,May 2026
+H-8,E2E,gpu_invoice,22000,accepted,Jun 2026
+H-9,AWS,gpu_invoice,15600,accepted,Jul 2026
+H-10,Yotta,gpu_invoice,38000,accepted,Aug 2026
+H-11,Yotta,gpu_invoice,310000,disputed,Jun 2026
+H-12,E2E,gpu_invoice,96000,disputed,Jul 2026
+H-13,Yotta,gpu_invoice,1240000,disputed,Aug 2026
+H-14,AWS,gpu_invoice,72000,disputed,Sep 2026
+H-15,Yotta,gpu_invoice,540000,disputed,Oct 2026
