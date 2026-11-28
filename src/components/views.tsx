@@ -287,12 +287,15 @@ export function layoutKG(nodes: KGNode[], edges: { src: string; dst: string; lab
   const es: Edge[] = edges.filter((e) => out.find((n) => n.id === e.src) && out.find((n) => n.id === e.dst)).map((e) => ({ id: `${e.src}-${e.dst}-${e.label}`, source: e.src, target: e.dst, type: "kg" }));
   if (showAgents) {
     const procs = out.filter((n) => (n.data as any).n.type === "process");
-    agents.forEach((ag, i) => {
+    const perProc = new Map<string, number>();
+    agents.forEach((ag) => {
       const targets = procs.filter((p) => AGENT_PROCESS[ag.archetype]?.test((p.data as any).n.label));
       if (!targets.length) return;
+      const k = perProc.get(targets[0].id) ?? 0;
+      perProc.set(targets[0].id, k + 1);
       const t0 = targets[0].position;
-      const ang = Math.atan2(t0.y, t0.x);
-      out.push({ id: `agent-${ag.id}`, type: "kg", position: { x: t0.x + Math.cos(ang + 0.5) * 140 + (i % 2) * 20, y: t0.y + Math.sin(ang + 0.5) * 110 }, data: { n: { id: ag.id, type: "agent", label: ag.name, agent: ag } } });
+      const ang = Math.atan2(t0.y, t0.x) + 0.45 + k * 0.55;
+      out.push({ id: `agent-${ag.id}`, type: "kg", position: { x: t0.x + Math.cos(ang) * 170, y: t0.y + Math.sin(ang) * 120 }, data: { n: { id: ag.id, type: "agent", label: ag.name, agent: ag } } });
       targets.forEach((t) => es.push({ id: `ag-${ag.id}-${t.id}`, source: `agent-${ag.id}`, target: t.id, type: "kg", data: { agent: true } }));
     });
   }

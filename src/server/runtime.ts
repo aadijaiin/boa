@@ -294,7 +294,7 @@ async function execute(wi: WorkItem, agent: Agent | null, st: any) {
     }
     throw e;
   }
-  const letter = await draftLetter(company.name, wi, f, amount, st.adjusted?.note);
+  const letter = await draftLetter(company.name, wi, f, amount, st.adjusted?.note, st.adjusted?.text);
   const entry = ledgerFor(p.action, amount, p.counterparty);
   run("INSERT INTO ledger (company_id, work_item_id, entry, debit, credit, amount, memo, created_at) VALUES (?,?,?,?,?,?,?,?)", wi.company_id, wi.id, `JE-${7000 + (get<{ n: number }>("SELECT COUNT(*) n FROM ledger")!.n)}`, entry.debit, entry.credit, amount, p.text, now());
   addStep(wi, agent, "letter", `${cardTitle(p.action)} sent to ${p.counterparty}`, letter.subject, { letter, entry, amount }, "ok");
@@ -318,13 +318,13 @@ function ledgerFor(action: string, amount: number, cp: string) {
   return { debit: "Suspense", credit: `Accounts payable — ${cp}` };
 }
 
-async function draftLetter(companyName: string, wi: WorkItem, f: Finding, amount: number, note?: string) {
+async function draftLetter(companyName: string, wi: WorkItem, f: Finding, amount: number, note?: string, reworked?: string) {
   const p = f.proposal!;
   const subject = `${cardTitle(p.action)}: ${wi.title} — ${inr(amount)}`;
   const fallback = [
     `Dear ${p.counterparty} team,`,
     "",
-    `${p.text.replace(inr(p.amount), inr(amount))}.`,
+    `${reworked ?? p.text.replace(inr(p.amount), inr(amount))}.`,
     "",
     ...f.rows.map((r) => `• ${r.label}: ${r.value}${r.delta ? ` (${r.delta})` : ""}`),
     "",
@@ -336,7 +336,7 @@ async function draftLetter(companyName: string, wi: WorkItem, f: Finding, amount
   const body = await chat(
     [
       { role: "system", content: `You write short, firm, polite finance emails for ${companyName}. Cite the evidence and clauses given. Max 140 words. No subject line, start with the greeting.` },
-      { role: "user", content: JSON.stringify({ to: p.counterparty, action: p.label, amount: inr(amount), case: wi.title, evidence: f.rows, clauses: f.citations, note }) },
+      { role: "user", content: JSON.stringify({ to: p.counterparty, action: reworked ?? p.label, amount: inr(amount), case: wi.title, evidence: f.rows, clauses: f.citations, note }) },
     ],
     { maxTokens: 320 },
   );
@@ -376,7 +376,8 @@ export async function decideApproval(companyId: string, approvalId: string, deci
   } else {
     addStep(wi, null, "human", "You approved", note || f.proposal?.text || "", { decision }, "ok");
   }
-  const w2 = save(wi, { status: "WORKING", next_at: Date.now() + dur(900), stateObj: { ...st, approvalDecided: "approved", adjusted } });
+  const impact = adjusted && f.proposal?.action === "partial_credit" ? Math.max(0, f.impact - (adjusted.amount - f.proposal.amount)) : adjusted && f.proposal?.action === "dispute" ? adjusted.amount : wi.impact;
+  const w2 = save(wi, { status: "WORKING", impact, next_at: Date.now() + dur(900), stateObj: { ...st, approvalDecided: "approved", adjusted } });
   // hand to executor
   const roles = PIPELINES[wi.kind];
   const execRole = roles[roles.length - 1];
@@ -400,12 +401,14 @@ async function reworkFromNote(companyId: string, wi: WorkItem, f: Finding, note:
   const type = parsed?.type ?? (pct ? "grace_pct" : lakh || rupees ? "adjust_amount" : "other");
   const value = parsed?.value ?? (pct ? Number(pct[1]) : lakh ? Number(lakh[1]) * 1e5 : rupees ? Number(rupees[1].replace(/,/g, "")) : null);
   let amount = f.proposal?.amount ?? 0;
+  let text: string | undefined;
   let summary = parsed?.summary ?? "applied your note";
   let why = parsed?.why ?? `Following your instruction: "${note}".`;
   if (type === "grace_pct" && value != null && wi.kind === "scheme_claim") {
     const allowed = Math.min(m.claimed, Math.floor(m.sold * (1 + value / 100)));
     amount = allowed * m.rate;
     summary = `credit ${allowed.toLocaleString("en-IN")} cases (${value}% grace) = ${inr(amount)}`;
+    text = `Issue credit note for ${allowed.toLocaleString("en-IN")} cases (${inr(amount)}) incl. ${value}% grace; reject ${(m.claimed - allowed).toLocaleString("en-IN")} cases (${inr((m.claimed - allowed) * m.rate)})`;
     why = `You allowed ${value}% grace over DMS sales. ${allowed.toLocaleString("en-IN")} cases are credited; ${(m.claimed - allowed).toLocaleString("en-IN")} are still rejected.`;
   } else if (type === "grace_pct" && value != null) {
     amount = Math.max(0, (f.proposal?.amount ?? 0) * (1 - value / 100));
@@ -414,7 +417,7 @@ async function reworkFromNote(companyId: string, wi: WorkItem, f: Finding, note:
     amount = value;
     summary = `amount set to ${inr(amount)}`;
   }
-  return { type, value, amount, summary, why, note };
+  return { type, value, amount, summary, why, note, text };
 }
 
 /* ------------------------------------------------------------------ learning */
