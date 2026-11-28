@@ -8,7 +8,7 @@ import { ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
 import { ArrowRight, ArrowUp, Check, Database, Download, FileSpreadsheet, FileText, Globe, Link2, Loader2, Sparkles, StickyNote, Upload, Wand2 } from "lucide-react";
 import { AgentAvatar, Logo } from "@/components/bits";
 import { kgEdgeTypes, kgNodeTypes, layoutKG } from "@/components/views";
-import { api } from "@/lib/client";
+import { api, useNow } from "@/lib/client";
 import { cn } from "@/lib/format";
 
 type Step = "intro" | "data" | "interview" | "team";
@@ -472,19 +472,19 @@ function TeamStep({ id, controller, onDone }: { id: string; controller: string; 
 
 function GraphInner({ id, tick }: { id: string; tick: number }) {
   const [g, setG] = useState<{ nodes: any[]; edges: any[] } | null>(null);
-  const seen = useRef(new Set<string>());
   const rf = useReactFlow();
+  const now = useNow(2000);
   useEffect(() => {
     api<any>(`/api/c/${id}/graph`).then(setG).catch(() => {});
   }, [id, tick]);
   const laid = useMemo(() => {
     if (!g) return null;
     const l = layoutKG(g.nodes, g.edges, [], false);
-    l.nodes.forEach((n) => { (n.data as any).fresh = !seen.current.has(n.id); });
+    l.nodes.forEach((n) => { (n.data as any).fresh = now - Date.parse((n.data as any).n.created_at ?? 0) < 5000; });
     return l;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [g]);
   useEffect(() => {
-    laid?.nodes.forEach((n) => seen.current.add(n.id));
     const t = setTimeout(() => rf.fitView({ padding: 0.15, duration: 500 }), 60);
     return () => clearTimeout(t);
   }, [laid, rf]);

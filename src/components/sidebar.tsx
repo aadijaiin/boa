@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronDown, ChevronRight, CircleDashed, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { AgentAvatar, Dot } from "@/components/bits";
-import { api, greeting, type Snapshot } from "@/lib/client";
+import { api, greeting, useNow, type Snapshot } from "@/lib/client";
 import { cn, inr, inrShort } from "@/lib/format";
 
 type Msg = { role: string; author?: string; content: string };
 
 export function Sidebar({ snap, onOpen, onRule }: { snap: Snapshot; onOpen: (id: string) => void; onRule: (id: string) => void }) {
   const [showDone, setShowDone] = useState(false);
+  const now = useNow(1000);
   const [showAuto, setShowAuto] = useState(true);
   const p = snap.company.profile;
   const needs = snap.approvals;
@@ -100,7 +101,7 @@ export function Sidebar({ snap, onOpen, onRule }: { snap: Snapshot; onOpen: (id:
                   <span className="flex-1 truncate">{f.name}</span>
                   <span className="font-mono text-[11px] text-ink-3">
                     {f.position}/{f.total}
-                    {f.position < f.total ? ` · next ${Math.max(0, Math.round((f.next_at - Date.now()) / 1000))}s` : " · synced"}
+                    {f.position < f.total ? ` · next ${Math.max(0, Math.round((f.next_at - now) / 1000))}s` : " · synced"}
                   </span>
                 </Row>
               ))}

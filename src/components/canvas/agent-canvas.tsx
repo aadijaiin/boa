@@ -7,7 +7,7 @@ import {
 } from "@xyflow/react";
 import { Loader2, Maximize2, Minus, Plus } from "lucide-react";
 import { AgentAvatar, CARD_LABEL, Dot } from "@/components/bits";
-import type { AgentView, LiveHandoff, Snapshot, Toast } from "@/lib/client";
+import { useNow, type AgentView, type LiveHandoff, type Snapshot, type Toast } from "@/lib/client";
 import { cn } from "@/lib/format";
 
 const R = 270;
@@ -157,11 +157,7 @@ function cardSlots(angle: number, n: number) {
 function Flow({ snap, handoffs, toast, selectedAgent, onAgent, onOpen, onController }: Props) {
   const rf = useReactFlow();
   const [seen] = useState(() => new Set<string>());
-  const [, force] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => force((x) => x + 1), 1000);
-    return () => clearInterval(t);
-  }, []);
+  const now = useNow(1000);
 
   const { nodes, edges } = useMemo(() => {
     const agents = snap.agents;
@@ -184,7 +180,6 @@ function Flow({ snap, handoffs, toast, selectedAgent, onAgent, onOpen, onControl
         if (k === 0) edges.push({ id: `tether-${c.id}`, source: a.id, target: `card-${c.id}`, type: "tether", zIndex: -1 });
       });
     });
-    const now = Date.now();
     const live = handoffs.filter((h) => now - h.at < 5200);
     const liveKeys = new Set(live.map((h) => `${h.from}>${h.to}`));
     for (const l of snap.links) {
@@ -197,15 +192,14 @@ function Flow({ snap, handoffs, toast, selectedAgent, onAgent, onOpen, onControl
       edges.push({ id: `live-${h.id}`, source: h.from, target: h.to, type: "handoff", data: { live: true, label: `${h.workItemId} · ${h.label}`, color }, zIndex: 5 });
     }
     return { nodes, edges };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snap, handoffs, selectedAgent, Math.floor(Date.now() / 1000)]);
+  }, [snap, handoffs, selectedAgent, now, seen]);
 
   useEffect(() => {
     for (const n of nodes) if (n.type === "card") seen.add(n.id.slice(5));
   }, [nodes, seen]);
 
   const toastAgent = toast ? snap.agents.find((a) => a.id === toast.agentId) : undefined;
-  const showToast = toast && Date.now() - toast.at < 6000;
+  const showToast = toast && now - toast.at < 6000;
 
   return (
     <div className="relative h-full w-full canvas-bg">

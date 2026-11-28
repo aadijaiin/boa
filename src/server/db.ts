@@ -96,9 +96,9 @@ type G = typeof globalThis & { __sabhaDb?: DatabaseSync };
 export function db(): DatabaseSync {
   const g = globalThis as G;
   if (g.__sabhaDb) return g.__sabhaDb;
-  const dir = path.join(process.cwd(), "data");
-  fs.mkdirSync(dir, { recursive: true });
-  const d = new DatabaseSync(path.join(dir, "sabha.db"));
+  const file = process.env.SABHA_DB || path.join(process.cwd(), "data", "sabha.db");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const d = new DatabaseSync(file);
   d.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
   d.exec(META);
   d.exec(SCHEMA);
