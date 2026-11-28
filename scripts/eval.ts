@@ -9,9 +9,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const tmp = path.join(os.tmpdir(), `sabha-eval-${Date.now()}.db`);
-process.env.SABHA_DB = tmp;
-process.env.SABHA_SPEED = "40";
+const tmp = path.join(os.tmpdir(), `boa-eval-${Date.now()}.db`);
+process.env.BOA_DB = tmp;
+process.env.BOA_SPEED = "40";
 if (!process.argv.includes("--llm")) process.env.AGENT_MODE = "deterministic";
 
 async function main() {

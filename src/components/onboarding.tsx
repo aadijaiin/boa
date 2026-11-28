@@ -13,7 +13,7 @@ import { cn } from "@/lib/format";
 
 type Step = "intro" | "data" | "interview" | "team";
 const DEMOS = [
-  { pack: "sarvam", name: "Sarvam AI", controller: "Ananya", website: "", about: "Indic foundation-model lab in Bengaluru; rents GPUs and sells API access" },
+  { pack: "sarvam", name: "Sarvam AI", controller: "", website: "", about: "Indic foundation-model lab in Bengaluru; rents GPUs and sells API access" },
   { pack: "amul", name: "Amul", controller: "Rakesh", website: "", about: "Dairy cooperative in Anand; buys milk from village societies, sells through distributors" },
 ];
 
@@ -74,7 +74,7 @@ export function Onboarding() {
               <h1 className="text-4xl leading-tight" style={{ fontFamily: "var(--font-display)" }}>Tell us who you are.<br />We’ll figure out the rest.</h1>
               <p className="mt-3 text-[15px] text-ink-2">Give us your records in whatever shape they’re in. Agents read them, ask you a few quick questions, build a map of your company and hire themselves into the seats you need.</p>
               <div className="mt-8 space-y-3">
-                <Field label="Your name" value={form.controller} onChange={(v) => setForm({ ...form, controller: v })} placeholder="Ananya" />
+                <Field label="Your name" value={form.controller} onChange={(v) => setForm({ ...form, controller: v })} placeholder="Your name" />
                 <Field label="Company" value={form.name} onChange={(v) => setForm({ ...form, name: v })} placeholder="Acme Industries" />
                 <Field label="Website (optional — we’ll read it)" value={form.website} onChange={(v) => setForm({ ...form, website: v })} placeholder="acme.in" icon={<Globe className="h-4 w-4 text-ink-3" />} />
                 <Field label="One line about it" value={form.about} onChange={(v) => setForm({ ...form, about: v })} placeholder="We make and sell…" />

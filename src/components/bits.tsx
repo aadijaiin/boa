@@ -87,7 +87,7 @@ export function Logo({ className }: { className?: string }) {
           <circle key={a} cx={(12 + 8 * Math.cos((a * Math.PI) / 180)).toFixed(2)} cy={(12 + 8 * Math.sin((a * Math.PI) / 180)).toFixed(2)} r="2.1" fill="var(--ink)" />
         ))}
       </svg>
-      <span className="font-display text-[26px] leading-none tracking-tight" style={{ fontFamily: "var(--font-display)" }}>sabha</span>
+      <span className="font-display text-[26px] leading-none tracking-tight" style={{ fontFamily: "var(--font-display)" }}>boa</span>
     </span>
   );
 }

@@ -25,7 +25,7 @@ export function Sidebar({ snap, onOpen, onRule }: { snap: Snapshot; onOpen: (id:
       <div className="h-2 shrink-0" style={{ background: "linear-gradient(90deg, var(--saffron), #f4b860 35%, var(--teal) 70%, var(--indigo))" }} />
       <div className="scroll-thin flex-1 overflow-y-auto px-6 pb-4 pt-6">
         <h1 className="text-[28px] leading-tight" style={{ fontFamily: "var(--font-display)" }}>
-          {greeting()}, {snap.company.controller}
+          {greeting()}{snap.company.controller && snap.company.controller !== "You" ? `, ${snap.company.controller}` : ""}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
           {needs.length + proposed.length ? `${needs.length + proposed.length} decision${needs.length + proposed.length > 1 ? "s" : ""}, about ${minutes} min` : "Nothing needs you right now"}

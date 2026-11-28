@@ -1,6 +1,6 @@
-# sabha — an autonomous finance team for any company
+# boa — an autonomous finance team for any company
 
-*sabha (सभा): an assembly.* A team of finance agents that learns your company from your own records and a short interview. It forms itself around the seats you need, then reconciles, disputes and recovers money on its own. Every call it makes is explained, and nothing that matters happens without a person's OK.
+*boa: a board of agents.* A team of finance agents that learns your company from your own records and a short interview. It forms itself around the seats you need, then reconciles, disputes and recovers money on its own. Every call it makes is explained, and nothing that matters happens without a person's OK.
 
 **Seats it fills:** payables reconciliation, revenue assurance, GST/TDS compliance, trade-scheme and procurement audit. A controls lead keeps the rulebook.
 

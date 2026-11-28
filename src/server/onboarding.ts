@@ -43,7 +43,7 @@ export async function research(companyId: string) {
   if (p.website) {
     try {
       const url = /^https?:\/\//.test(p.website) ? p.website : `https://${p.website}`;
-      const r = await fetch(url, { signal: AbortSignal.timeout(9000), headers: { "user-agent": "sabha-onboarding/0.1" } });
+      const r = await fetch(url, { signal: AbortSignal.timeout(9000), headers: { "user-agent": "boa-onboarding/0.1" } });
       const html = await r.text();
       const title = html.match(/<title[^>]*>([^<]*)/i)?.[1] ?? "";
       const desc = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)/i)?.[1] ?? "";

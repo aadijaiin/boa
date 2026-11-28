@@ -91,18 +91,18 @@ CREATE TABLE IF NOT EXISTS ledger (
 
 const META = `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);`;
 
-type G = typeof globalThis & { __sabhaDb?: DatabaseSync };
+type G = typeof globalThis & { __boaDb?: DatabaseSync };
 
 export function db(): DatabaseSync {
   const g = globalThis as G;
-  if (g.__sabhaDb) return g.__sabhaDb;
-  const file = process.env.SABHA_DB || path.join(process.cwd(), "data", "sabha.db");
+  if (g.__boaDb) return g.__boaDb;
+  const file = process.env.BOA_DB || path.join(process.cwd(), "data", "boa.db");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const d = new DatabaseSync(file);
   d.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
   d.exec(META);
   d.exec(SCHEMA);
-  g.__sabhaDb = d;
+  g.__boaDb = d;
   return d;
 }
 

@@ -90,7 +90,7 @@ export const SARVAM: CompanySeed = {
   name: "Sarvam AI",
   tagline: "Full-stack sovereign AI lab, Bengaluru",
   industry: "AI research lab",
-  controller: "Ananya",
+  controller: "You",
   disclaimer: "Simulated demo. Not affiliated with Sarvam AI; every record is made up.",
   profile: {
     hq: "Bengaluru",
@@ -124,7 +124,7 @@ export const SARVAM: CompanySeed = {
     { archetype: "contract_analyst", reason: "Every provider and customer has a different contract" },
     { archetype: "tax_compliance", name: "GST & TDS Desk", reason: "Data-labelling vendors are MSMEs; GST credit depends on their filing" },
     { archetype: "liaison", reason: "Disputes and supplementary invoices need follow-through" },
-    { archetype: "controls_lead", reason: "Keeps the rulebook and learns from Ananya's calls" },
+    { archetype: "controls_lead", reason: "Keeps the rulebook and learns from the controller's calls" },
   ],
   kg: {
     nodes: [
@@ -132,7 +132,7 @@ export const SARVAM: CompanySeed = {
       { id: "d-research", type: "department", label: "Research" },
       { id: "d-platform", type: "department", label: "API Platform" },
       { id: "d-finance", type: "department", label: "Finance" },
-      { id: "r-controller", type: "role", label: "Financial Controller", detail: "Ananya — approves disputes > ₹50K" },
+      { id: "r-controller", type: "role", label: "Financial Controller", detail: "Approves disputes > ₹50K" },
       { id: "r-cfo", type: "role", label: "CFO", detail: "Escalations > ₹25L" },
       { id: "p-compute", type: "process", label: "GPU payables" },
       { id: "p-revenue", type: "process", label: "API billing" },
@@ -252,7 +252,7 @@ export const SARVAM: CompanySeed = {
     { q: "How do you know what actually ran?", a: "Our cluster controller logs instance lifecycles in Postgres and Slurm has job accounting." },
     { q: "Do providers ever bill for time after you shut a node down?", a: "Yes, Yotta has done it before and we only noticed by accident." },
     { q: "How is API usage billed?", a: "A nightly export from the API gateway goes into Tally and we invoice from there. Some customers have monthly commitments." },
-    { q: "Who approves disputes and up to what amount?", a: "Ananya, our financial controller, approves anything above ₹50K. The CFO signs off above ₹25 lakh." },
+    { q: "Who approves disputes and up to what amount?", a: "Our financial controller approves anything above ₹50K. The CFO signs off above ₹25 lakh." },
     { q: "Any GST or TDS pain?", a: "Our data-labelling vendors are small MSMEs and often file GSTR-1 late, so our input credit gets stuck." },
     { q: "Is any compute subsidised?", a: "Part of the Yotta capacity is under the IndiaAI Mission at 40% subsidy, which has its own claims." },
   ],

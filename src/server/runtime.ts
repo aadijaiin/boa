@@ -18,7 +18,7 @@ export type WorkItem = {
 export type Agent = { id: string; company_id: string; archetype: string; name: string; role: string; reason: string | null; tools: string; color: string; seat: number; approved: number };
 export type Policy = { id: string; company_id: string; key: string; kind: string; title: string; description: string; params: string; status: string; origin: string; evidence: string; version: number; created_at: string };
 
-const SPEED = Number(process.env.SABHA_SPEED ?? 1);
+const SPEED = Number(process.env.BOA_SPEED ?? 1);
 const dur = (base: number) => Math.round((base + Math.random() * 900) / SPEED);
 const STAGE_MS: Record<string, number> = { steward: 1600, controls_lead: 1700, contract_analyst: 1900, liaison: 2000, credit_controller: 1800 };
 
@@ -170,14 +170,14 @@ async function explain(companyId: string, wi: WorkItem, f: Finding, decision: De
 
 /* ------------------------------------------------------------------ advance */
 
-type G = typeof globalThis & { __sabhaRt?: { timer: NodeJS.Timeout; busy: Set<string> } };
+type G = typeof globalThis & { __boaRt?: { timer: NodeJS.Timeout; busy: Set<string> } };
 
 export function ensureRuntime() {
   const g = globalThis as G;
-  if (g.__sabhaRt) return;
+  if (g.__boaRt) return;
   const busy = new Set<string>();
   const timer = setInterval(() => tick(busy).catch((e) => console.error("[runtime]", e)), 500);
-  g.__sabhaRt = { timer, busy };
+  g.__boaRt = { timer, busy };
 }
 
 async function tick(busy: Set<string>) {

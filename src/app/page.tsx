@@ -27,7 +27,7 @@ export default function Home() {
       <section className="mx-auto grid max-w-6xl items-center gap-10 px-6 pb-16 pt-10 lg:grid-cols-[1.1fr_1fr]">
         <div>
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-line bg-panel px-3 py-1 text-[12px] text-ink-2">
-            <span className="h-1.5 w-1.5 rounded-full bg-saffron" /> sabha (सभा) · an assembly of agents
+            <span className="h-1.5 w-1.5 rounded-full bg-saffron" /> boa · a board of agents
           </div>
           <h1 className="text-[56px] leading-[1.02] tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
             An autonomous finance team<br />for <em>any</em> company.

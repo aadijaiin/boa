@@ -8,7 +8,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 const display = Instrument_Serif({ variable: "--font-display", subsets: ["latin"], weight: "400" });
 
 export const metadata: Metadata = {
-  title: "sabha — an autonomous finance team for any company",
+  title: "boa — an autonomous finance team for any company",
   description: "Agents that learn your company, reconcile your records, explain every call and ask before they act.",
 };
 

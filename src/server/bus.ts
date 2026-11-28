@@ -7,15 +7,15 @@ export type BusEvent =
   | { type: "toast"; text: string; agentId?: string; workItemId?: string }
   | { type: "onboarding"; phase: string; data?: unknown };
 
-type G = typeof globalThis & { __sabhaBus?: EventEmitter };
+type G = typeof globalThis & { __boaBus?: EventEmitter };
 
 function bus() {
   const g = globalThis as G;
-  if (!g.__sabhaBus) {
-    g.__sabhaBus = new EventEmitter();
-    g.__sabhaBus.setMaxListeners(200);
+  if (!g.__boaBus) {
+    g.__boaBus = new EventEmitter();
+    g.__boaBus.setMaxListeners(200);
   }
-  return g.__sabhaBus;
+  return g.__boaBus;
 }
 
 export function emit(companyId: string, ev: BusEvent) {

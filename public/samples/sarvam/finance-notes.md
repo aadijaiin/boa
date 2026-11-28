@@ -13,7 +13,7 @@ Trains Indic foundation models on rented GPU clusters (Yotta, E2E, AWS), sells A
 - How is API usage billed?
   A nightly export from the API gateway goes into Tally and we invoice from there. Some customers have monthly commitments.
 - Who approves disputes and up to what amount?
-  Ananya, our financial controller, approves anything above ₹50K. The CFO signs off above ₹25 lakh.
+  Our financial controller approves anything above ₹50K. The CFO signs off above ₹25 lakh.
 - Any GST or TDS pain?
   Our data-labelling vendors are small MSMEs and often file GSTR-1 late, so our input credit gets stuck.
 - Is any compute subsidised?
