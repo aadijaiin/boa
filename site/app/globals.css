@@ -268,3 +268,60 @@ html {
 
 @keyframes ask-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
+/* ---------- ascii theme (test landing) ---------- */
+
+.ascii {
+  --ascii-bg: #0b0d0a;
+  background: var(--ascii-bg);
+  color: #cfe3c4;
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-ligatures: none;
+}
+.ascii ::selection { background: #7bdc65; color: #0b0d0a; }
+.ascii :focus-visible { outline: 1px dashed #7bdc65; outline-offset: 3px; border-radius: 0; }
+.ascii .glow { text-shadow: 0 0 8px rgb(123 220 101 / 0.45); }
+
+/* CRT scanlines and a soft vignette over the whole page */
+.ascii-crt::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 2px, rgb(0 0 0 / 0.16) 2px 3px),
+    radial-gradient(ellipse at center, transparent 60%, rgb(0 0 0 / 0.35) 100%);
+}
+
+@keyframes ascii-blink { 50% { opacity: 0; } }
+.ascii-blink { animation: ascii-blink 1s step-end infinite; }
+
+.ascii-btn { color: #7bdc65; cursor: pointer; }
+.ascii-btn:hover { background: #7bdc65; color: #0b0d0a; }
+.ascii-btn:active { transform: translateY(1px); }
+.ascii-btn-primary { background: #7bdc65; color: #0b0d0a; }
+.ascii-btn-primary:hover { background: #cfe3c4; }
+
+@keyframes ascii-pop {
+  0% { opacity: 0; transform: scale(0.96); clip-path: inset(0 0 100% 0); }
+  to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); }
+}
+.ascii-pop { animation: ascii-pop 0.28s steps(6, end) both; }
+
+@keyframes ascii-marquee { to { transform: translateX(-50%); } }
+.ascii-marquee { animation: ascii-marquee 36s linear infinite; }
+.ascii-marquee-wrap:hover .ascii-marquee { animation-play-state: paused; }
+
+@keyframes ascii-glitch {
+  0%, 100% { text-shadow: none; transform: none; }
+  20% { text-shadow: -2px 0 #ff6b6b, 2px 0 #67e8f9; transform: translateX(1px); }
+  40% { text-shadow: 2px 0 #ff6b6b, -2px 0 #67e8f9; transform: translateX(-1px); }
+  60% { text-shadow: none; transform: none; }
+}
+.ascii-glitch:hover { animation: ascii-glitch 0.35s steps(4, end); }
+
+@keyframes ascii-flow { to { background-position: -2ch 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ascii-blink, .ascii-pop, .ascii-marquee, .ascii-glitch:hover { animation: none !important; }
+}
