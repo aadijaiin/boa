@@ -5,6 +5,103 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* ---------- crew sprites ---------- */
+
+@keyframes px-bob {
+  0%, to { transform: translateY(0); }
+  50% { transform: translateY(-1px); }
+}
+@keyframes px-blink {
+  0%, 93%, to { opacity: 0; }
+  94%, 98% { opacity: 1; }
+}
+.px-bob { animation: 1.4s step-end infinite px-bob; }
+.px-bob-fast { animation: 0.36s step-end infinite px-bob; }
+.px-blink { opacity: 0; animation: 4.2s step-end infinite px-blink; }
+
+@keyframes px-run {
+  0%, to { transform: translateY(0) rotate(-6deg); }
+  50% { transform: translateY(-3px) rotate(6deg); }
+}
+.px-run > * { transform-origin: 50% 100%; animation: 0.24s step-end infinite px-run; }
+
+@keyframes px-squirm {
+  0% { transform: rotate(-17deg) translateY(0) scale(1); }
+  20% { transform: rotate(-4deg) translateY(-3px) scale(1.06, 0.94); }
+  40% { transform: rotate(15deg) translateY(1px) scale(0.95, 1.05); }
+  55% { transform: rotate(19deg) translateY(0) scale(1); }
+  75% { transform: rotate(3deg) translateY(-3px) scale(1.06, 0.94); }
+  90% { transform: rotate(-12deg) translateY(1px) scale(0.96, 1.04); }
+  to { transform: rotate(-17deg) translateY(0) scale(1); }
+}
+.px-held {
+  transform-origin: 50% 0;
+  filter: drop-shadow(0 12px 6px #1e3c1438);
+  animation: 0.6s ease-in-out infinite px-squirm;
+}
+@keyframes px-kick {
+  0%, to { transform: translateY(0) rotate(-5deg); }
+  50% { transform: translateY(-2px) rotate(5deg); }
+}
+.px-held .px-kick { transform-origin: 50% 100%; animation: 0.18s steps(2, end) infinite px-kick; }
+
+.px-lean { transform-origin: 50% 0; transition: transform 0.18s cubic-bezier(0.3, 1.6, 0.5, 1); }
+
+@keyframes px-land {
+  0% { transform: scale(1.15, 0.82); }
+  45% { transform: scale(0.94, 1.08); }
+  to { transform: scale(1); }
+}
+.px-land {
+  animation: 0.36s ease-out both px-land;
+  animation-delay: var(--px-fall, 0s);
+  transform-origin: 50% 100%;
+}
+
+@keyframes px-say {
+  0% { opacity: 0; transform: translateY(4px) scale(0.6); }
+  10% { opacity: 1; transform: translateY(-2px) scale(1.05); }
+  16%, 88% { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-4px) scale(0.95); }
+}
+.px-say { transform-origin: 50% 100%; animation: 2.8s ease-out both px-say; }
+
+/* ---------- meadow scene ---------- */
+
+.pxl-cloud-a { animation: 40s steps(20, end) infinite pxl-drift; }
+.pxl-cloud-b { animation: 55s steps(24, end) infinite reverse pxl-drift; }
+@keyframes pxl-drift {
+  0%, to { transform: translate(0); }
+  50% { transform: translate(14px); }
+}
+.pxl-birds { animation: 38s linear infinite pxl-fly; }
+@keyframes pxl-fly {
+  0% { transform: translate(-90px); }
+  to { transform: translate(330px); }
+}
+.pxl-flap {
+  transform-box: fill-box;
+  transform-origin: 50%;
+  animation: 0.5s step-end infinite pxl-flap;
+}
+@keyframes pxl-flap {
+  0%, to { transform: scaleY(1); }
+  50% { transform: scaleY(-1); }
+}
+.pxl-wheat { transform-box: fill-box; transform-origin: 50% 100%; animation: 3.2s steps(4, end) infinite pxl-wheat; }
+@keyframes pxl-wheat {
+  0%, to { transform: rotate(-2deg); }
+  50% { transform: rotate(3deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .px-bob, .px-bob-fast, .px-blink, .px-run > *,
+  .px-held, .px-land, .px-held .px-kick, .px-say,
+  .pxl-cloud-a, .pxl-cloud-b, .pxl-birds, .pxl-flap, .pxl-wheat {
+    animation: none;
+  }
+}
+
 /* ---------- page ---------- */
 
 html {
