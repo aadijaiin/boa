@@ -218,3 +218,53 @@ html {
   }
 }
 
+/* ---------- office ---------- */
+
+.door-panel { transform-box: fill-box; transform-origin: 0 50%; transition: transform 0.5s steps(4, end); }
+
+@keyframes scr-type {
+  0% { transform: scaleX(0); }
+  70%, to { transform: scaleX(1); }
+}
+.scr-type { transform-box: fill-box; transform-origin: 0 50%; animation: 2.4s steps(6, end) infinite scr-type; }
+
+@keyframes scr-blink { 50% { opacity: 0; } }
+.scr-blink { animation: 1s step-end infinite scr-blink; }
+
+@keyframes steam {
+  0% { transform: translateY(0); opacity: 0; }
+  30% { opacity: 0.9; }
+  to { transform: translateY(-7px); opacity: 0; }
+}
+.steam { opacity: 0; }
+.steam.is-brewing { animation: 1.4s steps(5, end) infinite steam; }
+
+@keyframes zzz {
+  0% { opacity: 0; transform: translate(0, 0); }
+  30% { opacity: 1; }
+  to { opacity: 0; transform: translate(4px, -8px); }
+}
+.zzz { animation: 2.6s steps(6, end) infinite zzz; }
+
+@keyframes wb-bar {
+  0%, to { transform: scaleY(0.55); }
+  50% { transform: scaleY(1); }
+}
+.wb-bar { transform-box: fill-box; transform-origin: 50% 100%; animation: 6s steps(8, end) infinite wb-bar; }
+
+.pxl-leaf { transform-box: fill-box; transform-origin: 50% 100%; animation: 4.6s steps(3, end) infinite reverse pxl-wheat; }
+
+@keyframes printer-out {
+  0% { transform: translateY(8px); }
+  to { transform: none; }
+}
+.printer-out { animation: 1.4s steps(7, end) both printer-out; }
+
+.cheer { animation: 0.42s ease-out 4 px-hop; }
+
+@media (prefers-reduced-motion: reduce) {
+  .scr-type, .scr-blink, .steam.is-brewing, .zzz, .wb-bar, .pxl-leaf, .printer-out, .cheer { animation: none !important; }
+}
+
+@keyframes ask-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
