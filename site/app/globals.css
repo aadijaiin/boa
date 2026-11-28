@@ -5,3 +5,119 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* ---------- page ---------- */
+
+html {
+  overscroll-behavior-y: none;
+  /* Hidden tooltips near the edge must never make the page scroll sideways (iOS needs this on html too). */
+  overflow-x: clip;
+
+  background: #fbf8ef;
+}
+::selection { background: #ffd95c; color: #1f3b5a; }
+:focus-visible { outline: 2px solid #1f3b5a; outline-offset: 2px; border-radius: 10px; }
+.on-dark :focus-visible, .on-dark:focus-visible { outline-color: #fff; }
+
+/* ---------- scroll reveal ---------- */
+
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1), transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.reveal.is-shown { opacity: 1; transform: none; }
+
+/* ---------- loaders & skeletons ---------- */
+
+@keyframes shimmer {
+  0% { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, #1f3b5a0d 0%, #1f3b5a1f 50%, #1f3b5a0d 100%);
+  background-size: 200% 100%;
+  animation: 1.4s linear infinite shimmer;
+}
+.skeleton-still { background: #1f3b5a0f; }
+
+@keyframes pxl-ring {
+  0% { opacity: 1; }
+  to { opacity: 0.18; }
+}
+.pxl-ring { animation: 0.8s steps(4, end) infinite pxl-ring; }
+
+@keyframes think-dot {
+  0%, 60%, to { transform: translateY(0); }
+  30% { transform: translateY(-3px); }
+}
+.think-dot { animation: 0.9s step-end infinite think-dot; }
+
+@keyframes splash-out { to { opacity: 0; visibility: hidden; } }
+.splash { animation: 0.4s ease-out 3s forwards splash-out; }
+.splash.is-done { animation: 0.4s ease-out forwards splash-out; }
+
+/* ---------- microinteractions ---------- */
+
+@keyframes px-hop {
+  0%, to { transform: translateY(0); }
+  35% { transform: translateY(-4px); }
+  60% { transform: translateY(0); }
+}
+.group:hover .crew-hop { animation: 0.5s ease-out px-hop; }
+
+@keyframes px-shake {
+  0%, to { transform: translate(0); }
+  25% { transform: translate(-3px); }
+  75% { transform: translate(3px); }
+}
+.px-shake { animation: 0.16s step-end 3 px-shake; }
+
+@keyframes stamp-in {
+  0% { opacity: 0; transform: scale(2.2) rotate(-8deg); }
+  60% { opacity: 1; transform: scale(0.94) rotate(-8deg); }
+  to { transform: scale(1) rotate(-8deg); }
+}
+.stamp-in { animation: 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) both stamp-in; }
+
+@keyframes done-pop {
+  0% { opacity: 0; transform: scale(0.4); }
+  60% { opacity: 1; transform: scale(1.14); }
+  to { opacity: 1; transform: scale(1); }
+}
+.done-pop { animation: 0.4s ease-out both done-pop; }
+
+@keyframes el-enter {
+  0% { opacity: 0.35; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes el-flash {
+  0% { background-color: #5aac4524; }
+  to { background-color: #0000; }
+}
+.el-enter { animation: 0.35s ease-out el-enter, 1.6s ease-out el-flash; }
+
+@keyframes scroll-cue {
+  0%, to { transform: translateY(0); }
+  50% { transform: translateY(3px); }
+}
+.scroll-cue { animation: 1.2s step-end infinite scroll-cue; }
+
+@keyframes marquee { to { transform: translateX(-50%); } }
+.marquee { animation: 40s linear infinite marquee; }
+.marquee-wrap:hover .marquee { animation-play-state: paused; }
+
+@keyframes live-ping {
+  0% { box-shadow: 0 0 0 0 #7bbf3899; }
+  to { box-shadow: 0 0 0 6px #7bbf3800; }
+}
+.live-ping { animation: 1.6s ease-out infinite live-ping; }
+
+@media (prefers-reduced-motion: reduce) {
+
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .skeleton, .pxl-ring, .think-dot, .crew-hop, .px-shake, .stamp-in, .done-pop,
+  .el-enter, .scroll-cue, .marquee, .live-ping {
+    animation: none !important;
+  }
+}
+
