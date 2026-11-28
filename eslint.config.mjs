@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The landing site in site/ is its own Next.js app with its own lint config.
+    "site/**",
   ]),
 ]);
 
