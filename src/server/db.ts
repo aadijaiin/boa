@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import { createClient, type Client, type InStatement, type InValue } from "@libsql/client";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -89,21 +89,42 @@ CREATE TABLE IF NOT EXISTS ledger (
 );
 `;
 
+const EVENTS = `
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, company_id TEXT NOT NULL, ev TEXT NOT NULL, at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_company ON events (company_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS audit_chain ON audit_log (company_id, prev_hash);
+CREATE TABLE IF NOT EXISTS leases (key TEXT PRIMARY KEY, until INTEGER NOT NULL);
+`;
+
 const META = `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);`;
 
-type G = typeof globalThis & { __boaDb?: DatabaseSync };
+type G = typeof globalThis & { __boaDb?: Promise<Client> };
 
-export function db(): DatabaseSync {
-  const g = globalThis as G;
-  if (g.__boaDb) return g.__boaDb;
-  const file = process.env.BOA_DB || path.join(process.cwd(), "data", "boa.db");
+/** Turso (libSQL) when TURSO_DATABASE_URL is set, else a local SQLite file. Same SQL either way. */
+function dbUrl() {
+  if (process.env.TURSO_DATABASE_URL) return process.env.TURSO_DATABASE_URL;
+  const file = process.env.BOA_DB || (process.env.VERCEL ? "/tmp/boa.db" : path.join(process.cwd(), "data", "boa.db"));
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const d = new DatabaseSync(file);
-  d.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
-  d.exec(META);
-  d.exec(SCHEMA);
-  g.__boaDb = d;
-  return d;
+  return `file:${file}`;
+}
+
+async function open(): Promise<Client> {
+  const url = dbUrl();
+  const c = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+  if (url.startsWith("file:")) await c.execute("PRAGMA busy_timeout = 5000");
+  await c.executeMultiple(META + SCHEMA + EVENTS);
+  return c;
+}
+
+export function db(): Promise<Client> {
+  const g = globalThis as G;
+  if (!g.__boaDb) g.__boaDb = open().catch((e) => {
+    g.__boaDb = undefined;
+    throw e;
+  });
+  return g.__boaDb;
 }
 
 export const now = () => new Date().toISOString();
@@ -122,12 +143,24 @@ export function j<T = unknown>(s: string | null | undefined, fallback: T): T {
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-export function all<T = any>(sql: string, ...params: any[]): T[] {
-  return db().prepare(sql).all(...params) as T[];
+const clean = (params: any[]): InValue[] => params.map((p) => (p === undefined ? null : typeof p === "boolean" ? (p ? 1 : 0) : p));
+const plain = <T>(rows: any[], cols: string[]) => rows.map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])) as T);
+
+export async function all<T = any>(sql: string, ...params: any[]): Promise<T[]> {
+  const r = await (await db()).execute({ sql, args: clean(params) });
+  return plain<T>(r.rows as any[], r.columns);
 }
-export function get<T = any>(sql: string, ...params: any[]): T | undefined {
-  return db().prepare(sql).get(...params) as T | undefined;
+export async function get<T = any>(sql: string, ...params: any[]): Promise<T | undefined> {
+  return (await all<T>(sql, ...params))[0];
 }
-export function run(sql: string, ...params: any[]) {
-  return db().prepare(sql).run(...params);
+export async function run(sql: string, ...params: any[]) {
+  const r = await (await db()).execute({ sql, args: clean(params) });
+  return { changes: r.rowsAffected, lastInsertRowid: r.lastInsertRowid };
+}
+export type Stmt = [string, ...any[]];
+/** Several writes in one round trip, atomically. */
+export async function batch(stmts: Stmt[]) {
+  if (!stmts.length) return;
+  const list: InStatement[] = stmts.map(([sql, ...args]) => ({ sql, args: clean(args) }));
+  await (await db()).batch(list, "write");
 }

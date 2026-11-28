@@ -12,9 +12,9 @@ export const POST = handle<{ id: string }>(async (req, { id }) => {
   if (body.scenarioId) {
     const sc = companySeed(id)?.scenarios.find((s) => s.id === body.scenarioId);
     if (!sc) throw new Error("unknown scenario");
-    for (const r of sc.records) upsertRecord(id, r.source ? `${id}:${r.source}` : null, r.kind, r.ext_id, r.data);
-    audit(id, "human:controller", "simulate_event", sc.id, { title: sc.title });
-    return { created: detect(id) };
+    for (const r of sc.records) await upsertRecord(id, r.source ? `${id}:${r.source}` : null, r.kind, r.ext_id, r.data);
+    await audit(id, "human:controller", "simulate_event", sc.id, { title: sc.title });
+    return { created: await detect(id) };
   }
   if (body.text) {
     const kinds = ["gpu_invoice_line", "customer_invoice", "purchase_invoice", "scheme_claim", "milk_bill", "freight_invoice", "instance_lifecycle", "job_log", "api_meter", "gstr2b", "po", "grn", "secondary_sales", "milk_quality", "trip_log"];
@@ -32,10 +32,10 @@ export const POST = handle<{ id: string }>(async (req, { id }) => {
     for (const r of recs) {
       const key = CANONICAL[r.kind].key;
       const ext = r.data[key] != null && String(r.data[key]).trim() ? String(r.data[key]) : r.ext_id;
-      upsertRecord(id, null, r.kind, ext, { ...r.data, [key]: ext } as any);
+      await upsertRecord(id, null, r.kind, ext, { ...r.data, [key]: ext } as any);
     }
-    audit(id, "human:controller", "simulate_event", "free-text", { text: body.text, records: out.records.length });
-    return { created: detect(id), records: recs };
+    await audit(id, "human:controller", "simulate_event", "free-text", { text: body.text, records: out.records.length });
+    return { created: await detect(id), records: recs };
   }
   throw new Error("scenarioId or text required");
 });

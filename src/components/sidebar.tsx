@@ -72,7 +72,6 @@ export function Sidebar({ snap, onOpen, onRule }: { snap: Snapshot; onOpen: (id:
             <Row key={pol.id} onClick={() => onRule(pol.id)}>
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-saffron" />
               <span className="flex-1 truncate">New rule: {pol.title}</span>
-              <span className="font-mono text-[11px] text-ink-3">{pol.id}</span>
             </Row>
           ))}
           {!needs.length && !proposed.length && <Empty>All clear.</Empty>}
@@ -89,7 +88,7 @@ export function Sidebar({ snap, onOpen, onRule }: { snap: Snapshot; onOpen: (id:
               </Row>
             );
           })}
-          {!working.length && <Empty>Agents are idle, waiting for new records.</Empty>}
+          {!working.length && <Empty>Nothing in progress. The team picks up new records as they arrive.</Empty>}
         </Section>
 
         <Section title="Running on its own" collapsible open={showAuto} onToggle={() => setShowAuto((x) => !x)}>
@@ -99,26 +98,25 @@ export function Sidebar({ snap, onOpen, onRule }: { snap: Snapshot; onOpen: (id:
                 <Row key={f.id}>
                   <RefreshCw className={cn("h-3.5 w-3.5 shrink-0 text-ink-3", f.position < f.total && "animate-spin [animation-duration:3s]")} />
                   <span className="flex-1 truncate">{f.name}</span>
-                  <span className="font-mono text-[11px] text-ink-3">
-                    {f.position}/{f.total}
-                    {f.position < f.total ? ` · next ${Math.max(0, Math.round((f.next_at - now) / 1000))}s` : " · synced"}
+                  <span className="text-[11px] text-ink-3">
+                    {f.position < f.total ? `next in ${Math.max(0, Math.round((f.next_at - now) / 1000))}s` : "up to date"}
                   </span>
                 </Row>
               ))}
               <Row>
                 <Dot tone="muted" />
-                <span className="flex-1 truncate">GSTR-2B refresh</span>
-                <span className="font-mono text-[11px] text-ink-3">daily 06:00</span>
+                <span className="flex-1 truncate">Check GST portal for supplier filings</span>
+                <span className="text-[11px] text-ink-3">every morning</span>
               </Row>
               <Row>
                 <Dot tone="muted" />
-                <span className="flex-1 truncate">Chase unanswered disputes</span>
-                <span className="font-mono text-[11px] text-ink-3">day 7 · day 14</span>
+                <span className="flex-1 truncate">Follow up on unanswered disputes</span>
+                <span className="text-[11px] text-ink-3">after a week</span>
               </Row>
               <Row>
                 <Dot tone="muted" />
-                <span className="flex-1 truncate">{snap.sources.length} sources · {snap.stats.records.toLocaleString("en-IN")} records</span>
-                <span className="font-mono text-[11px] text-ink-3">synced</span>
+                <span className="flex-1 truncate">Keep {snap.sources.length} data sources in sync</span>
+                <span className="text-[11px] text-ink-3">up to date</span>
               </Row>
             </>
           )}
@@ -163,7 +161,7 @@ function Row({ children, onClick }: { children: React.ReactNode; onClick?: () =>
 
 const Empty = ({ children }: { children: React.ReactNode }) => <div className="px-2 py-1.5 text-[13px] text-ink-3">{children}</div>;
 
-function Ask({ companyId, suggestions, agent, workItemId, placeholder }: { companyId: string; suggestions: string[]; agent?: { icon: string; color: string; name: string }; workItemId?: string; placeholder?: string }) {
+function Ask({ companyId, suggestions, agent, workItemId, placeholder }: { companyId: string; suggestions: string[]; agent?: { icon: string; color: string; name: string; archetype?: string }; workItemId?: string; placeholder?: string }) {
   const [q, setQ] = useState("");
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [busy, setBusy] = useState(false);
@@ -196,7 +194,7 @@ function Ask({ companyId, suggestions, agent, workItemId, placeholder }: { compa
             ) : (
               <div key={i} className="fade-up text-[13px] leading-relaxed">
                 <div className="mb-0.5 flex items-center gap-1.5 text-[11px] text-ink-3">
-                  {agent && <AgentAvatar icon={agent.icon} color={agent.color} size={16} />} {m.author}
+                  {agent && <AgentAvatar role={agent.archetype} icon={agent.icon} color={agent.color} size={16} />} {m.author}
                 </div>
                 {m.content}
               </div>

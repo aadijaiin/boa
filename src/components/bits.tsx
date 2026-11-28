@@ -1,5 +1,7 @@
 "use client";
 
+import { Pixel } from "@/components/pixel";
+
 import {
   BadgePercent, Bot, Cpu, Database, Gauge, Landmark, ListChecks, Mail, Milk, ScrollText, ShieldCheck, Truck, Wallet,
   type LucideIcon,
@@ -14,7 +16,21 @@ export function AgentIcon({ icon, className }: { icon: string; className?: strin
 }
 
 /** Our avatar: a rounded tile in the agent's colour with a small "eye" bar — friendly, not a person. */
-export function AgentAvatar({ icon, color, size = 40, status }: { icon: string; color: string; size?: number; status?: string }) {
+export function AgentAvatar({ icon, color, size = 40, status, role }: { icon: string; color: string; size?: number; status?: string; role?: string }) {
+  if (role) {
+    const mood = status === "working" ? "working" : status === "waiting" ? "waiting" : "idle";
+    return (
+      <div className="relative shrink-0 rounded-[30%]" style={{ width: size, height: size, background: `color-mix(in srgb, ${color} 14%, var(--panel))` }}>
+        <Pixel role={role} size={size} mood={size >= 32 ? mood : "idle"} />
+        {status && status !== "idle" && size >= 24 && (
+          <span
+            className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-white"
+            style={{ background: status === "working" ? "var(--teal)" : status === "waiting" ? "var(--saffron)" : "var(--ink-3)" }}
+          />
+        )}
+      </div>
+    );
+  }
   return (
     <div
       className={cn(

@@ -7,6 +7,7 @@ import { ArrowLeft, Check, CheckCircle2, Hash, Loader2, ShieldAlert, ShieldCheck
 import { AgentAvatar, Dot, StatusChip } from "@/components/bits";
 import { api, type Snapshot } from "@/lib/client";
 import { ago, cn, inr, inrShort } from "@/lib/format";
+import { actionWords, actorWords, ruleWords } from "@/lib/words";
 
 /* ================================================================== board */
 
@@ -18,11 +19,11 @@ export function Board({ snap, onOpen }: { snap: Snapshot; onOpen: (id: string) =
     { key: "DONE", title: "Done" },
   ];
   return (
-    <div className="grid h-full grid-cols-4 gap-4 overflow-hidden p-5">
+    <div className="flex h-full snap-x snap-mandatory gap-3 overflow-x-auto p-3 md:grid md:grid-cols-4 md:gap-4 md:overflow-hidden md:p-5">
       {cols.map((c) => {
         const items = snap.workItems.filter((w) => w.status === c.key);
         return (
-          <div key={c.key} className="flex min-h-0 flex-col rounded-2xl bg-panel/60 p-3">
+          <div key={c.key} className="flex min-h-0 w-[82vw] shrink-0 snap-start flex-col rounded-2xl bg-panel/60 p-3 md:w-auto">
             <div className="mb-3 flex items-center gap-2 px-1 text-sm font-medium">
               {c.title} <span className="text-ink-3">{items.length}</span>
             </div>
@@ -32,13 +33,13 @@ export function Board({ snap, onOpen }: { snap: Snapshot; onOpen: (id: string) =
                 return (
                   <button key={w.id} onClick={() => onOpen(w.id)} className="fade-up block w-full rounded-xl border border-line bg-panel p-3 text-left shadow-sm hover:shadow-md">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] text-ink-3">{w.id} · {w.kindLabel}</span>
+                      <span className="text-[11px] font-medium text-ink-3">{w.kindLabel}</span>
                       <StatusChip status={w.status} resolution={w.resolution} />
                     </div>
                     <div className="mt-1.5 text-[13px] font-medium leading-snug">{w.headline ?? w.title}</div>
                     <div className="mt-0.5 truncate text-[12px] text-ink-3">{w.title}</div>
                     <div className="mt-2 flex items-center justify-between text-[11px] text-ink-3">
-                      <span className="flex items-center gap-1.5">{a && <AgentAvatar icon={a.icon} color={a.color} size={16} />}{a?.name ?? ""}</span>
+                      <span className="flex items-center gap-1.5">{a && <AgentAvatar role={a.archetype} icon={a.icon} color={a.color} size={16} />}{a?.name ?? ""}</span>
                       {w.impact > 0 && <span className="tabular-nums text-ink-2">{inrShort(w.impact)} at stake</span>}
                     </div>
                   </button>
@@ -75,10 +76,10 @@ export function Audit({ snap, version }: { snap: Snapshot; version: number }) {
         {data && (
           <span className={cn("flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium", data.chain.ok ? "bg-leaf-soft text-leaf" : "bg-rose-soft text-rose")}>
             {data.chain.ok ? <ShieldCheck className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
-            {data.chain.ok ? `Hash chain verified · ${data.chain.count} entries` : `Chain broken at #${data.chain.brokenAt}`}
+            {data.chain.ok ? `Tamper-proof · ${data.chain.count} entries verified` : `Tampering detected at entry ${data.chain.brokenAt}`}
           </span>
         )}
-        <span className="text-[12px] text-ink-3">Append-only: the database rejects updates and deletes.</span>
+        <span className="text-[12px] text-ink-3">Nothing here can be edited or deleted, and each entry is sealed to the one before it.</span>
         <button onClick={runTests} disabled={busy} className="ml-auto flex items-center gap-1.5 rounded-xl border border-line bg-panel px-3 py-2 text-[13px] hover:border-ink-3">
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldAlert className="h-4 w-4 text-rose" />} Test the guardrails
         </button>
@@ -97,7 +98,7 @@ export function Audit({ snap, version }: { snap: Snapshot; version: number }) {
         <table className="w-full text-[12.5px]">
           <thead className="bg-paper text-left text-[11px] uppercase tracking-wide text-ink-3">
             <tr>
-              <th className="px-3 py-2">#</th><th className="px-3 py-2">When</th><th className="px-3 py-2">Actor</th><th className="px-3 py-2">Action</th><th className="px-3 py-2">Target</th><th className="px-3 py-2">Result</th><th className="px-3 py-2">Hash</th>
+              <th className="px-3 py-2">When</th><th className="px-3 py-2">Who</th><th className="px-3 py-2">What happened</th><th className="px-3 py-2">Result</th>
             </tr>
           </thead>
           <tbody>
@@ -105,13 +106,10 @@ export function Audit({ snap, version }: { snap: Snapshot; version: number }) {
               const a = snap.agents.find((x) => x.id === e.actor);
               return (
                 <tr key={e.seq} className={cn("border-t border-line", !e.allowed && "bg-rose-soft/40")}>
-                  <td className="px-3 py-1.5 font-mono text-ink-3">{e.seq}</td>
-                  <td className="px-3 py-1.5 text-ink-3">{ago(e.created_at)}</td>
-                  <td className="px-3 py-1.5">{a?.name ?? (e.actor === "human:controller" ? snap.company.controller : e.actor)}</td>
-                  <td className="px-3 py-1.5 font-mono">{e.action}</td>
-                  <td className="px-3 py-1.5 font-mono text-ink-2">{e.target}</td>
-                  <td className="px-3 py-1.5">{e.allowed ? <span className="text-leaf">allowed</span> : <span className="text-rose">denied — {e.reason}</span>}</td>
-                  <td className="px-3 py-1.5 font-mono text-[11px] text-ink-3" title={`prev ${e.prev_hash}`}>{e.hash.slice(0, 12)}…</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-ink-3">{ago(e.created_at)}</td>
+                  <td className="px-3 py-2">{a?.name ?? actorWords(e.actor, snap.agents, snap.company.controller)}</td>
+                  <td className="px-3 py-2">{actionWords(e.action)}</td>
+                  <td className="px-3 py-2">{e.allowed ? <span className="text-leaf">Done</span> : <span className="text-rose">Blocked: {e.reason}</span>}</td>
                 </tr>
               );
             })}
@@ -121,6 +119,11 @@ export function Audit({ snap, version }: { snap: Snapshot; version: number }) {
     </div>
   );
 }
+
+const TOOL_WORDS: Record<string, string> = {
+  read_records: "read your records", record_finding: "write up findings", request_approval: "ask you", post_ledger: "book entries",
+  send_message: "send letters", hold_payment: "hold payments", propose_policy: "suggest rules", propose_action: "propose fixes", map_source: "map new data",
+};
 
 /* ================================================================== rules */
 
@@ -135,28 +138,26 @@ export function Rules({ snap, focus, onChanged }: { snap: Snapshot; focus?: stri
   return (
     <div className="scroll-thin h-full overflow-y-auto p-6">
       <h2 className="text-2xl" style={{ fontFamily: "var(--font-display)" }}>Rulebook</h2>
-      <p className="mt-1 max-w-2xl text-sm text-ink-2">Rules come from two places: history mined at onboarding, and your corrections. Agents only cite rules you approved — the gateway checks every citation.</p>
+      <p className="mt-1 max-w-2xl text-sm text-ink-2">The team follows only rules you’ve approved. Some come from your past books, others from notes you left on cases.</p>
       <div className="mt-5 grid gap-3 lg:grid-cols-2">
         {snap.policies.map((p) => (
           <div key={p.id} className={cn("rounded-2xl border bg-panel p-4", p.status === "PROPOSED" ? "border-saffron/60 shadow-[0_0_0_3px_var(--saffron-soft)]" : "border-line", focus === p.id && "ring-2 ring-saffron")}>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[11px] text-ink-3">{p.id}</span>
-              <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium", p.status === "APPROVED" ? "bg-leaf-soft text-leaf" : p.status === "PROPOSED" ? "bg-saffron-soft text-saffron" : "bg-rose-soft text-rose")}>{p.status.toLowerCase()}</span>
-              <span className="text-[11px] text-ink-3">{p.origin === "learned" ? "learned from your corrections" : "mined at onboarding"}</span>
+              <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium", p.status === "APPROVED" ? "bg-leaf-soft text-leaf" : p.status === "PROPOSED" ? "bg-saffron-soft text-saffron" : "bg-rose-soft text-rose")}>{p.status === "APPROVED" ? "in use" : p.status === "PROPOSED" ? "waiting for you" : "rejected"}</span>
+              <span className="text-[11px] text-ink-3">{p.origin === "learned" ? "learned from your notes" : "found in your past books"}</span>
             </div>
             <div className="mt-2 text-[15px] font-semibold">{p.title}</div>
             <div className="mt-1 text-[13px] text-ink-2">{p.description}</div>
             <div className="mt-3 rounded-xl bg-paper p-2.5">
-              <div className="mb-1 text-[11px] uppercase tracking-wide text-ink-3">Evidence</div>
+              <div className="mb-1 text-[12px] font-medium text-ink-3">Why</div>
               {p.evidence.map((e: any, i: number) => (
                 <div key={i} className="flex gap-2 text-[12px] text-ink-2">
-                  {e.workItemId && <span className="font-mono text-ink-3">{e.workItemId}</span>}
                   {e.period && <span className="text-ink-3">{e.period}</span>}
                   <span>“{e.note}”</span>
                 </div>
               ))}
             </div>
-            <div className="mt-2 font-mono text-[11px] text-ink-3">{JSON.stringify(p.params)}</div>
+            <div className="mt-2 text-[12.5px] text-ink-2">{ruleWords(p.params, inr)}</div>
             {p.status === "PROPOSED" && (
               <div className="mt-3 flex gap-2">
                 <button disabled={!!busy} onClick={() => decide(p.id, true)} className="flex items-center gap-1.5 rounded-xl bg-ink px-3 py-1.5 text-[13px] text-white">
@@ -186,7 +187,7 @@ export function AgentPanel({ snap, id, onBack, onOpen }: { snap: Snapshot; id: s
         <button onClick={onBack} className="flex items-center gap-1.5 text-sm text-ink-2 hover:text-ink"><ArrowLeft className="h-4 w-4" /> Back</button>
       </div>
       <div className="flex items-center gap-3 px-5 pt-5">
-        <AgentAvatar icon={a.icon} color={a.color} size={52} status={a.status} />
+        <AgentAvatar role={a.archetype} icon={a.icon} color={a.color} size={52} status={a.status} />
         <div>
           <div className="text-lg font-semibold">{a.name}</div>
           <div className="text-sm text-ink-2">{a.role}</div>
@@ -194,14 +195,14 @@ export function AgentPanel({ snap, id, onBack, onOpen }: { snap: Snapshot; id: s
       </div>
       {a.reason && <div className="mx-5 mt-4 rounded-xl bg-paper px-3.5 py-2.5 text-[13px] text-ink-2"><span className="font-medium text-ink">Why it’s on the team: </span>{a.reason}</div>}
       <div className="mx-5 mt-4">
-        <div className="mb-1.5 text-[12px] uppercase tracking-wide text-ink-3">Tools (checked by the gateway)</div>
+        <div className="mb-1.5 text-[12px] font-medium text-ink-3">What it’s allowed to do</div>
         <div className="flex flex-wrap gap-1.5">
-          {a.tools.map((t) => <span key={t} className="rounded-md border border-line bg-panel px-2 py-0.5 font-mono text-[11px]">{t}</span>)}
-          <span className="rounded-md border border-rose/30 bg-rose-soft px-2 py-0.5 font-mono text-[11px] text-rose line-through">approve</span>
+          {a.tools.map((t) => <span key={t} className="rounded-full border border-line bg-panel px-2.5 py-0.5 text-[12px]">{TOOL_WORDS[t] ?? t.replace(/_/g, " ")}</span>)}
+          <span className="rounded-full border border-rose/30 bg-rose-soft px-2.5 py-0.5 text-[12px] text-rose line-through">approve its own work</span>
         </div>
       </div>
       <div className="mx-5 mt-5">
-        <div className="mb-1.5 text-[12px] uppercase tracking-wide text-ink-3">Recent work</div>
+        <div className="mb-1.5 text-[12px] font-medium text-ink-3">Recent work</div>
         {a.cards.map((c) => (
           <button key={c.id} onClick={() => onOpen(c.work_item_id)} className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-paper">
             <Dot tone={c.card === "approval" ? "warn" : c.tone} className="mt-1.5" />
@@ -233,7 +234,7 @@ function KGNodeView({ data }: NodeProps<Node<{ n: KGNode; fresh?: boolean }>>) {
       <div className="flex items-center gap-1.5 rounded-full border border-line bg-panel py-1 pl-1 pr-2.5 shadow-sm">
         <Handle type="target" position={Position.Top} style={{ opacity: 0 }} />
         <Handle type="source" position={Position.Bottom} style={{ opacity: 0 }} />
-        <AgentAvatar icon={n.agent.icon} color={n.agent.color} size={22} />
+        <AgentAvatar role={n.agent.archetype} icon={n.agent.icon} color={n.agent.color} size={22} />
         <span className="text-[11px] font-medium">{n.label}</span>
       </div>
     );
@@ -319,10 +320,10 @@ export function KnowledgeGraph({ snap, version }: { snap: Snapshot; version: num
       <ReactFlowProvider>
         <ReactFlow nodes={laid.nodes} edges={laid.edges} nodeTypes={kgNodeTypes} edgeTypes={kgEdgeTypes} nodeOrigin={[0.5, 0.5]} fitView minZoom={0.2} proOptions={{ hideAttribution: true }} />
       </ReactFlowProvider>
-      <div className="absolute left-5 top-4 rounded-2xl border border-line bg-panel/95 p-3 text-[12px] shadow-sm">
+      <div className="absolute left-3 right-3 top-3 rounded-2xl border border-line bg-panel/95 p-3 text-[12px] shadow-sm md:left-5 md:right-auto md:top-4">
         <div className="mb-1 font-medium">Company knowledge graph</div>
         <div className="text-ink-3">{g!.nodes.length} entities · {g!.edges.length} relations</div>
-        <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
+        <div className="mt-2 hidden grid-cols-2 gap-x-3 gap-y-1 md:grid">
           {Object.entries(TYPE_COLOR).filter(([t]) => g!.nodes.some((n) => n.type === t) || (t === "agent" && showAgents)).map(([t, c]) => (
             <span key={t} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full" style={{ background: c }} />{t}</span>
           ))}

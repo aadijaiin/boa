@@ -56,21 +56,21 @@ export function Onboarding() {
   };
 
   return (
-    <div className="flex h-screen flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line bg-panel px-5">
-        <Link href="/"><Logo /></Link>
-        <div className="flex items-center gap-1 text-sm">
+    <div className="flex h-dvh flex-col">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel px-3 md:gap-4 md:px-5">
+        <Link href="/" className="shrink-0"><Logo /></Link>
+        <div className="flex min-w-0 items-center gap-0.5 text-sm md:gap-1">
           {(["intro", "data", "interview", "team"] as Step[]).map((s, i) => (
-            <span key={s} className={cn("flex items-center gap-1.5 rounded-full px-3 py-1", step === s ? "bg-ink text-white" : "text-ink-3")}>
-              <span className="font-mono text-[11px]">{i + 1}</span> {{ intro: "Company", data: "Your records", interview: "Interview", team: "Your team" }[s]}
+            <span key={s} className={cn("flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 md:px-3", step === s ? "bg-ink text-white" : "text-ink-3")}>
+              <span className="font-mono text-[11px]">{i + 1}</span> <span className={cn(step !== s && "hidden md:inline")}>{{ intro: "Company", data: "Your records", interview: "Interview", team: "Your team" }[s]}</span>
             </span>
           ))}
         </div>
       </header>
-      <div className="flex min-h-0 flex-1">
-        <div className="scroll-thin w-[560px] shrink-0 overflow-y-auto border-r border-line bg-panel">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <div className="scroll-thin min-h-0 w-full flex-1 overflow-y-auto bg-panel md:w-[560px] md:flex-none md:shrink-0 md:border-r md:border-line">
           {step === "intro" && (
-            <div className="px-8 py-10">
+            <div className="px-5 py-8 md:px-8 md:py-10">
               <h1 className="text-4xl leading-tight" style={{ fontFamily: "var(--font-display)" }}>Tell us who you are.<br />We’ll figure out the rest.</h1>
               <p className="mt-3 text-[15px] text-ink-2">Give us your records in whatever shape they’re in. Agents read them, ask you a few quick questions, build a map of your company and hire themselves into the seats you need.</p>
               <div className="mt-8 space-y-3">
@@ -100,7 +100,8 @@ export function Onboarding() {
           {step === "interview" && id && <InterviewStep id={id} pack={pack} onChange={bump} onNext={() => setStep("team")} />}
           {step === "team" && id && <TeamStep id={id} controller={form.controller} onDone={() => router.push(`/c/${id}`)} />}
         </div>
-        <div className="relative min-w-0 flex-1">
+        {/* on phones the live map is a strip under the form, so it still grows as you answer */}
+        <div className={cn("relative min-w-0 shrink-0 border-t border-line md:flex-1 md:border-t-0", id ? "h-[34vh] md:h-auto" : "hidden md:block")}>
           {id ? <LiveGraph id={id} tick={graphTick} /> : <EmptyGraph />}
         </div>
       </div>
@@ -154,8 +155,8 @@ function DataStep({ id, pack, research, sources, setSources, onChange, onNext }:
   const totalRecords = sources.reduce((a, s) => a + (s.profiles?.reduce((b: number, p: any) => b + p.imported, 0) ?? 0), 0);
 
   return (
-    <div className="px-8 py-8">
-      <AgentLine icon="Sparkles" color="#e8771b" name="Research agent">
+    <div className="px-5 py-6 md:px-8 md:py-8">
+      <AgentLine role="liaison" icon="Sparkles" color="#e8771b" name="Research agent">
         {research == null ? (
           <span className="flex items-center gap-2 text-ink-3"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading what’s public about you…</span>
         ) : research.inferred?.length ? (
@@ -217,7 +218,7 @@ function DataStep({ id, pack, research, sources, setSources, onChange, onNext }:
 
       {sources.length > 0 && (
         <div className="mt-6">
-          <AgentLine icon="Database" color="#5B6CF0" name="Data Steward">
+          <AgentLine role="steward" icon="Database" color="#5B6CF0" name="Data Steward">
             Mapped {sources.length} source{sources.length > 1 ? "s" : ""} into {totalRecords.toLocaleString("en-IN")} records. Here’s what each one is and what I couldn’t use.
           </AgentLine>
           <div className="mt-3 space-y-2">
@@ -266,10 +267,10 @@ function SourceBtn({ icon, label, onClick, active }: { icon: React.ReactNode; la
   );
 }
 
-function AgentLine({ icon, color, name, children }: { icon: string; color: string; name: string; children: React.ReactNode }) {
+function AgentLine({ icon, color, name, role, children }: { icon: string; color: string; name: string; role?: string; children: React.ReactNode }) {
   return (
     <div className="fade-up flex gap-3">
-      <AgentAvatar icon={icon} color={color} size={30} />
+      <AgentAvatar role={role} icon={icon} color={color} size={30} />
       <div className="min-w-0 flex-1">
         <div className="text-[11px] text-ink-3">{name}</div>
         <div className="text-[14px] leading-relaxed">{children}</div>
@@ -348,8 +349,8 @@ function InterviewStep({ id, pack, onChange, onNext }: { id: string; pack: strin
 
   return (
     <div className="flex h-full flex-col">
-      <div className="scroll-thin flex-1 space-y-4 overflow-y-auto px-8 py-8">
-        <AgentLine icon="Sparkles" color="#e8771b" name="Onboarding agent">
+      <div className="scroll-thin flex-1 space-y-4 overflow-y-auto px-5 py-6 md:px-8 md:py-8">
+        <AgentLine role="liaison" icon="Sparkles" color="#e8771b" name="Onboarding agent">
           A few quick questions — broad first, then I’ll dig where it matters. Tap a suggestion or type your own.
         </AgentLine>
         {msgs.map((m, i) =>
@@ -415,14 +416,14 @@ function TeamStep({ id, controller, onDone }: { id: string; controller: string; 
       setPick(new Set(r.agents.filter((a: any) => a.recommended).map((a: any) => a.id)));
     });
   }, [id]);
-  if (!data) return <div className="flex items-center gap-2 px-8 py-10 text-ink-3"><Loader2 className="h-4 w-4 animate-spin" /> Reading your graph and data to form a team…</div>;
+  if (!data) return <div className="flex items-center gap-2 px-5 py-10 text-ink-3 md:px-8"><Loader2 className="h-4 w-4 animate-spin" /> Reading your graph and data to form a team…</div>;
   const go = async () => {
     setBusy(true);
     await api(`/api/onboard/${id}/finish`, { agents: [...pick], policies: [...pol], controller: controller || undefined });
     onDone();
   };
   return (
-    <div className="px-8 py-8">
+    <div className="px-5 py-6 md:px-8 md:py-8">
       <h2 className="text-2xl" style={{ fontFamily: "var(--font-display)" }}>Your agent team</h2>
       <p className="mt-1 text-[14px] text-ink-2">Picked from what your data and answers showed. Each agent gets only the tools its seat needs; none can approve anything.</p>
       <div className="mt-5 space-y-2">
@@ -430,7 +431,7 @@ function TeamStep({ id, controller, onDone }: { id: string; controller: string; 
           const on = pick.has(a.id);
           return (
             <button key={a.id} onClick={() => setPick((s) => { const n = new Set(s); if (n.has(a.id)) n.delete(a.id); else n.add(a.id); return n; })} className={cn("fade-up flex w-full items-start gap-3 rounded-2xl border p-3 text-left transition", on ? "border-ink bg-panel" : "border-line opacity-60")}>
-              <AgentAvatar icon={a.icon} color={a.color} size={38} />
+              <AgentAvatar role={a.archetype} icon={a.icon} color={a.color} size={38} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="text-[14px] font-semibold">{a.name}</span>
@@ -492,9 +493,9 @@ function GraphInner({ id, tick }: { id: string; tick: number }) {
   return (
     <>
       <ReactFlow nodes={laid.nodes} edges={laid.edges} nodeTypes={kgNodeTypes} edgeTypes={kgEdgeTypes} nodeOrigin={[0.5, 0.5]} fitView minZoom={0.2} maxZoom={1.4} proOptions={{ hideAttribution: true }} />
-      <div className="absolute left-5 top-4 rounded-2xl border border-line bg-panel/95 px-3.5 py-2.5 shadow-sm">
+      <div className="absolute left-3 top-2 max-w-[calc(100%-1.5rem)] rounded-2xl border border-line bg-panel/95 px-3 py-2 shadow-sm md:left-5 md:top-4 md:px-3.5 md:py-2.5">
         <div className="text-[13px] font-medium">Company knowledge graph</div>
-        <div className="text-[12px] text-ink-3">{g!.nodes.length} entities · {g!.edges.length} relations · dashed = inferred, not yet confirmed</div>
+        <div className="hidden text-[12px] text-ink-3 md:block">{g!.nodes.length} entities · {g!.edges.length} relations · dashed = inferred, not yet confirmed</div>
       </div>
     </>
   );

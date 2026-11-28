@@ -1,4 +1,4 @@
-import { all, get, now, run, j } from "../db";
+import { all, batch, get, now, j, type Stmt } from "../db";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Rec = { id: number; kind: string; ext_id: string; source_id: string | null; data: any };
@@ -7,13 +7,41 @@ function row(r: any): Rec {
   return { id: r.id, kind: r.kind, ext_id: r.ext_id, source_id: r.source_id, data: j(r.data, {}) };
 }
 
+/**
+ * Checks read records synchronously from a per-company snapshot.
+ * Call `await loadRecords(companyId)` before running them; it re-reads the DB,
+ * so every serverless instance works from current data.
+ */
+type Snap = { byKind: Map<string, Rec[]>; sources: Map<string, string> };
+type G = typeof globalThis & { __boaRecs?: Map<string, Snap> };
+const snaps = () => ((globalThis as G).__boaRecs ??= new Map());
+
+export async function loadRecords(companyId: string) {
+  const [rows, srcs] = await Promise.all([
+    all("SELECT * FROM records WHERE company_id = ? ORDER BY id", companyId),
+    all<{ id: string; name: string }>("SELECT id, name FROM sources WHERE company_id = ?", companyId),
+  ]);
+  const byKind = new Map<string, Rec[]>();
+  for (const r of rows) {
+    const rec = row(r);
+    if (!byKind.has(rec.kind)) byKind.set(rec.kind, []);
+    byKind.get(rec.kind)!.push(rec);
+  }
+  snaps().set(companyId, { byKind, sources: new Map(srcs.map((x) => [x.id, x.name])) });
+}
+
+function snap(companyId: string): Snap {
+  const s = snaps().get(companyId);
+  if (!s) throw new Error(`records for ${companyId} not loaded`);
+  return s;
+}
+
 export function records(companyId: string, kind: string): Rec[] {
-  return all("SELECT * FROM records WHERE company_id = ? AND kind = ? ORDER BY id", companyId, kind).map(row);
+  return snap(companyId).byKind.get(kind) ?? [];
 }
 
 export function record(companyId: string, kind: string, extId: string): Rec | undefined {
-  const r = get("SELECT * FROM records WHERE company_id = ? AND kind = ? AND ext_id = ?", companyId, kind, extId);
-  return r ? row(r) : undefined;
+  return records(companyId, kind).find((r) => r.ext_id === extId);
 }
 
 export function find(companyId: string, kind: string, pred: (d: any) => boolean): Rec[] {
@@ -22,18 +50,26 @@ export function find(companyId: string, kind: string, pred: (d: any) => boolean)
 
 export function sourceName(id: string | null) {
   if (!id) return "seed";
-  return get<{ name: string }>("SELECT name FROM sources WHERE id = ?", id)?.name ?? id;
+  for (const s of snaps().values()) {
+    const n = s.sources.get(id);
+    if (n) return n;
+  }
+  return id;
 }
 
 /** Idempotent upsert keyed on (company, kind, ext_id). Returns true if new. */
-export function upsertRecord(companyId: string, sourceId: string | null, kind: string, extId: string, data: unknown) {
-  const exists = get("SELECT id FROM records WHERE company_id = ? AND kind = ? AND ext_id = ?", companyId, kind, extId);
-  if (exists) {
-    run("UPDATE records SET data = ?, source_id = COALESCE(?, source_id) WHERE company_id = ? AND kind = ? AND ext_id = ?", JSON.stringify(data), sourceId, companyId, kind, extId);
-    return false;
-  }
-  run("INSERT INTO records (company_id, source_id, kind, ext_id, data, created_at) VALUES (?,?,?,?,?,?)", companyId, sourceId, kind, extId, JSON.stringify(data), now());
-  return true;
+export async function upsertRecord(companyId: string, sourceId: string | null, kind: string, extId: string, data: unknown) {
+  const exists = await get("SELECT id FROM records WHERE company_id = ? AND kind = ? AND ext_id = ?", companyId, kind, extId);
+  await batch(upsertStmts(companyId, sourceId, kind, extId, data));
+  snaps().delete(companyId);
+  return !exists;
+}
+
+/** Same as upsertRecord but as batch statements (one round trip for many rows). */
+export function upsertStmts(companyId: string, sourceId: string | null, kind: string, extId: string, data: unknown): Stmt[] {
+  return [
+    ["INSERT INTO records (company_id, source_id, kind, ext_id, data, created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(company_id, kind, ext_id) DO UPDATE SET data = excluded.data, source_id = COALESCE(excluded.source_id, records.source_id)", companyId, sourceId, kind, extId, JSON.stringify(data), now()],
+  ];
 }
 
 /** Canonical record kinds the agents understand, with their fields. */

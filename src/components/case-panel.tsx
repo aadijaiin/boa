@@ -3,10 +3,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Check, FileText, Hash, Loader2, MessageSquareQuote, ShieldCheck, X } from "lucide-react";
-import { AgentAvatar, CARD_LABEL, Dot, StatusChip, TONE } from "@/components/bits";
+import { AgentAvatar, Dot, StatusChip, TONE } from "@/components/bits";
 import { Ask } from "@/components/sidebar";
 import { api, type Detail, type Snapshot } from "@/lib/client";
 import { ago, cn, inr } from "@/lib/format";
+import { actionWords, actorWords } from "@/lib/words";
 
 export function CasePanel({ snap, id, version, onBack }: { snap: Snapshot; id: string; version: number; onBack: () => void }) {
   const [d, setD] = useState<Detail | null>(null);
@@ -28,12 +29,12 @@ export function CasePanel({ snap, id, version, onBack }: { snap: Snapshot; id: s
           <button onClick={onBack} className="flex items-center gap-1.5 text-sm text-ink-2 hover:text-ink">
             <ArrowLeft className="h-4 w-4" /> Back
           </button>
-          <span className="ml-auto font-mono text-xs text-ink-3">{d.id}</span>
+          <span className="ml-auto" />
           <StatusChip status={d.status} resolution={d.state.resolution} />
         </div>
 
         <div className="px-5 pt-4">
-          <div className="font-mono text-[11px] uppercase tracking-wide text-ink-3">{d.kindLabel}{d.period ? ` · ${d.period}` : ""}</div>
+          <div className="text-[12px] font-medium text-ink-3">{d.kindLabel}{d.period ? ` · ${d.period}` : ""}</div>
           <h2 className="mt-1 text-xl font-semibold leading-snug">{f?.headline ?? d.title}</h2>
           <div className="mt-0.5 text-sm text-ink-2">{d.title}</div>
         </div>
@@ -72,7 +73,7 @@ export function CasePanel({ snap, id, version, onBack }: { snap: Snapshot; id: s
             {f.citations.map((c: any) => (
               <span key={c.id} title={c.text} className="inline-flex cursor-help items-center gap-1 rounded-lg border border-line bg-panel px-2 py-1 text-[12px]">
                 <FileText className="h-3 w-3 text-ink-3" />
-                <span className="font-mono text-ink-3">{c.id}</span> {c.title}
+                {c.title}
               </span>
             ))}
           </div>
@@ -83,7 +84,7 @@ export function CasePanel({ snap, id, version, onBack }: { snap: Snapshot; id: s
 
         {d.state.decision?.explanation && (
           <div className="mx-5 mt-4 flex gap-2.5">
-            {agentOf(`${snap.company.id}:controls_lead`) && <AgentAvatar icon="ShieldCheck" color="#344054" size={28} />}
+            {agentOf(`${snap.company.id}:controls_lead`) && <AgentAvatar role="controls_lead" icon="ShieldCheck" color="#344054" size={28} />}
             <div className="rounded-2xl rounded-tl-sm border border-line bg-panel px-3.5 py-2.5 text-[13px] leading-relaxed">
               <div className="mb-0.5 text-[11px] text-ink-3">Controls Lead · why</div>
               {d.state.decision.explanation}
@@ -99,67 +100,68 @@ export function CasePanel({ snap, id, version, onBack }: { snap: Snapshot; id: s
               To <span className="text-ink">{d.state.executed.letter.to}</span> · {d.state.executed.letter.subject}
             </div>
             <pre className="whitespace-pre-wrap px-3.5 py-3 font-sans text-[12.5px] leading-relaxed text-ink-2">{d.state.executed.letter.body}</pre>
-            <div className="flex justify-between border-t border-line px-3.5 py-2 font-mono text-[11px] text-ink-3">
-              <span>Dr {d.state.executed.entry.debit}</span>
-              <span>Cr {d.state.executed.entry.credit}</span>
-              <span>{inr(d.state.executed.amount)}</span>
+            <div className="border-t border-line px-3.5 py-2 text-[12px] text-ink-3">
+              Booked {inr(d.state.executed.amount)}: from <span className="text-ink-2">{d.state.executed.entry.credit}</span> to <span className="text-ink-2">{d.state.executed.entry.debit}</span>
             </div>
           </div>
         )}
 
         <div className="mx-5 mt-6">
-          <div className="mb-2 text-[13px] font-medium">How it got here</div>
-          <ol className="relative space-y-3 border-l border-line pl-5">
+          <div className="mb-3 text-[13px] font-medium">What the team did</div>
+          <div className="space-y-3">
             {d.steps.map((s: any) => {
               const a = agentOf(s.agent_id);
+              const mine = !a;
               return (
-                <li key={s.id} className="relative">
-                  <span className="absolute -left-[29px] top-0.5">
-                    {a ? <AgentAvatar icon={a.icon} color={a.color} size={18} /> : <span className="grid h-[18px] w-[18px] place-items-center rounded-full bg-ink text-[9px] text-white">{snap.company.controller[0]}</span>}
-                  </span>
-                  <div className="flex items-baseline gap-2 text-[12.5px]">
-                    <span className="font-medium">{a?.name ?? snap.company.controller}</span>
-                    <span className="text-ink-3">{CARD_LABEL[s.card] ?? s.card}</span>
-                    <span className="ml-auto text-[11px] text-ink-3">{ago(s.created_at)}</span>
-                  </div>
-                  <div className="text-[13px]">{s.title}</div>
-                  {s.summary && <div className="text-[12px] text-ink-3">{s.summary}</div>}
-                  {s.card === "sources" && (
-                    <div className="mt-1.5 space-y-1">
-                      {s.detail.sources?.map((src: any) => (
-                        <div key={src.label} className="flex items-center gap-2 text-[11.5px]">
-                          <Dot tone={src.missing ? "bad" : "ok"} />
-                          <span className="text-ink-2">{src.label}</span>
-                          <span className="truncate text-ink-3">{src.summary}</span>
-                          <span className="ml-auto shrink-0 font-mono text-[10px] text-ink-3">{src.from}</span>
-                        </div>
-                      ))}
+                <div key={s.id} className={cn("fade-up flex gap-2.5", mine && "flex-row-reverse")}>
+                  {a ? <AgentAvatar role={a.archetype} icon={a.icon} color={a.color} size={34} /> : <AgentAvatar role="you" icon="User" color="#1a1714" size={34} />}
+                  <div className={cn("min-w-0 max-w-[85%]", mine && "text-right")}>
+                    <div className="mb-0.5 text-[11px] text-ink-3">
+                      {a?.name ?? snap.company.controller} · {ago(s.created_at)}
                     </div>
-                  )}
-                </li>
+                    <div className={cn("inline-block rounded-2xl px-3 py-2 text-left text-[13px] leading-snug", mine ? "rounded-tr-sm bg-ink text-white" : s.tone === "bad" ? "rounded-tl-sm bg-rose-soft" : s.tone === "warn" ? "rounded-tl-sm bg-saffron-soft" : "rounded-tl-sm bg-paper")}>
+                      <div className="font-medium">{s.title}</div>
+                      {s.summary && <div className={cn("mt-0.5 text-[12px]", mine ? "text-white/75" : "text-ink-2")}>{s.summary}</div>}
+                      {s.card === "sources" && (
+                        <div className="mt-1.5 space-y-1">
+                          {s.detail.sources?.map((src: any) => (
+                            <div key={src.label} className="flex items-center gap-2 text-[11.5px]">
+                              <Dot tone={src.missing ? "bad" : "ok"} />
+                              <span className="text-ink-2">{src.label}</span>
+                              <span className="truncate text-ink-3">{src.summary}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
               );
             })}
-            {d.status !== "DONE" && d.status !== "NEEDS_YOU" && (
-              <li className="relative text-[12.5px] text-ink-3">
-                <span className="absolute -left-[26px] top-0.5"><Loader2 className="h-3 w-3 animate-spin text-teal" /></span>
-                {agentOf(d.owner)?.name ?? "Agent"} is working…
-              </li>
+            {d.status !== "DONE" && d.status !== "NEEDS_YOU" && agentOf(d.owner) && (
+              <div className="flex items-center gap-2.5">
+                <AgentAvatar role={agentOf(d.owner)!.archetype} icon={agentOf(d.owner)!.icon} color={agentOf(d.owner)!.color} size={34} status="working" />
+                <div className="flex items-center gap-1 rounded-2xl rounded-tl-sm bg-paper px-3 py-2.5">
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-3 [animation-delay:-0.3s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-3 [animation-delay:-0.15s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-ink-3" />
+                </div>
+              </div>
             )}
-          </ol>
+          </div>
         </div>
 
         {d.audit.length > 0 && (
           <details className="mx-5 mb-6 mt-6 rounded-xl border border-line bg-panel">
             <summary className="flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-[13px]">
-              <Hash className="h-3.5 w-3.5 text-ink-3" /> Audit trail for {d.id} · {d.audit.length} entries
+              <Hash className="h-3.5 w-3.5 text-ink-3" /> Everything logged on this case ({d.audit.length})
             </summary>
             <div className="border-t border-line px-3.5 py-2">
               {d.audit.map((e: any) => (
-                <div key={e.seq} className="flex items-center gap-2 py-1 font-mono text-[11px]">
-                  <span className="text-ink-3">#{e.seq}</span>
-                  <span className={e.allowed ? "text-ink-2" : "text-rose"}>{e.action}</span>
-                  <span className="truncate text-ink-3">{e.actor}</span>
-                  <span className="ml-auto text-ink-3">{e.hash.slice(0, 10)}…</span>
+                <div key={e.seq} className="flex items-center gap-2 py-1 text-[12px]">
+                  <span className={e.allowed ? "text-ink-2" : "text-rose"}>{actionWords(e.action, !!e.allowed)}</span>
+                  <span className="truncate text-ink-3">{actorWords(e.actor, snap.agents, snap.company.controller)}</span>
+                  <span className="ml-auto shrink-0 text-ink-3">{ago(e.created_at)}</span>
                 </div>
               ))}
             </div>
@@ -191,7 +193,7 @@ function ApprovalBox({ companyId, approval, onDone }: { companyId: string; appro
   };
   return (
     <div className="mx-5 mt-4 rounded-2xl border-2 border-saffron/60 bg-saffron-soft/60 p-4">
-      <div className="font-mono text-[11px] uppercase tracking-wide text-saffron">Needs your OK</div>
+      <div className="text-[12px] font-semibold text-saffron">Needs your OK</div>
       <div className="mt-1 text-[15px] font-semibold">{approval.proposal?.label}</div>
       <div className="mt-0.5 text-[13px] text-ink-2">{approval.proposal?.text}</div>
       {mode !== "idle" && (

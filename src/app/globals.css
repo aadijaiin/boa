@@ -93,3 +93,22 @@ body {
 
 .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
 .scroll-thin::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }
+
+/* ---- pixel employees ---- */
+.px-body { transform-box: fill-box; transform-origin: 50% 100%; }
+.px-idle .px-body { animation: px-breathe 2.8s steps(2) infinite; }
+.px-working .px-body { animation: px-busy 0.5s steps(2) infinite; }
+.px-waiting .px-body { animation: px-sway 1.2s steps(2) infinite; }
+.px-walking .px-body { animation: px-hop 0.32s steps(2) infinite; }
+.px-cheer .px-body { animation: px-jump 0.55s ease-out 3; }
+.px-nod .px-body { animation: px-nod 0.4s steps(2) 2; }
+@keyframes px-breathe { 50% { transform: translateY(-0.35px); } }
+@keyframes px-busy { 50% { transform: translateY(-0.6px) rotate(-2deg); } }
+@keyframes px-sway { 50% { transform: rotate(4deg); } }
+@keyframes px-hop { 50% { transform: translateY(-1px); } }
+@keyframes px-jump { 40% { transform: translateY(-4px); } 100% { transform: translateY(0); } }
+@keyframes px-nod { 50% { transform: translateY(0.6px) scaleY(0.96); } }
+
+.bubble { position: relative; }
+.bubble::after { content: ""; position: absolute; left: 50%; bottom: -5px; transform: translateX(-50%) rotate(45deg); width: 9px; height: 9px; background: inherit; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) { .px-body { animation: none !important; } }

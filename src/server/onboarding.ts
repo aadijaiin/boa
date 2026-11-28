@@ -5,7 +5,7 @@ import { ARCHETYPES, KIND_LABEL, PIPELINES } from "./archetypes";
 import { audit } from "./audit";
 import { emit } from "./bus";
 import { all, get, j, now, run } from "./db";
-import { CANONICAL, records } from "./domain/records";
+import { CANONICAL, loadRecords, records } from "./domain/records";
 import { chat, json, llmEnabled } from "./llm";
 import { detect } from "./runtime";
 import { triggerFor } from "./domain/checks";
@@ -20,28 +20,28 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 
 /* ------------------------------------------------------------------ start */
 
-export function startCompany(input: { name: string; website?: string; about?: string; controller?: string }) {
+export async function startCompany(input: { name: string; website?: string; about?: string; controller?: string }) {
   let id = slug(input.name);
-  if (["sarvam", "amul"].includes(id) || get("SELECT id FROM companies WHERE id = ?", id)) id = `${id}-${Math.random().toString(36).slice(2, 5)}`;
-  run(
+  if (["sarvam", "amul"].includes(id) || await get("SELECT id FROM companies WHERE id = ?", id)) id = `${id}-${Math.random().toString(36).slice(2, 5)}`;
+  await run(
     "INSERT INTO companies (id, name, tagline, industry, profile, simulated, onboarded, controller, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
     id, input.name, input.about ?? "", "", JSON.stringify({ website: input.website ?? "", about: input.about ?? "", summary: input.about ?? "" }), 0, 0, input.controller?.trim() || "You", now(),
   );
-  addNode(id, { id: "co", type: "company", label: input.name, detail: input.about }, "confirmed", "you");
-  if (input.about) addNode(id, { id: "f-about", type: "fact", label: input.about.slice(0, 80), detail: input.about }, "confirmed", "you", "co", "is");
-  audit(id, "human:controller", "start_onboarding", id, { name: input.name, website: input.website });
+  await addNode(id, { id: "co", type: "company", label: input.name, detail: input.about }, "confirmed", "you");
+  if (input.about) await addNode(id, { id: "f-about", type: "fact", label: input.about.slice(0, 80), detail: input.about }, "confirmed", "you", "co", "is");
+  await audit(id, "human:controller", "start_onboarding", id, { name: input.name, website: input.website });
   return id;
 }
 
-function addNode(companyId: string, n: { id: string; type: string; label: string; detail?: string | null }, status: string, origin: string, linkTo?: string, label?: string) {
-  run("INSERT OR IGNORE INTO kg_nodes (id, company_id, type, label, detail, status, origin, created_at) VALUES (?,?,?,?,?,?,?,?)", n.id, companyId, n.type, n.label, n.detail ?? null, status, origin, now());
-  if (linkTo && linkTo !== n.id) run("INSERT OR IGNORE INTO kg_edges (company_id, src, dst, label) VALUES (?,?,?,?)", companyId, linkTo, n.id, label ?? "has");
+async function addNode(companyId: string, n: { id: string; type: string; label: string; detail?: string | null }, status: string, origin: string, linkTo?: string, label?: string) {
+  await run("INSERT OR IGNORE INTO kg_nodes (id, company_id, type, label, detail, status, origin, created_at) VALUES (?,?,?,?,?,?,?,?)", n.id, companyId, n.type, n.label, n.detail ?? null, status, origin, now());
+  if (linkTo && linkTo !== n.id) await run("INSERT OR IGNORE INTO kg_edges (company_id, src, dst, label) VALUES (?,?,?,?)", companyId, linkTo, n.id, label ?? "has");
 }
 
 /* ------------------------------------------------------------------ research */
 
 export async function research(companyId: string) {
-  const c = get<any>("SELECT * FROM companies WHERE id = ?", companyId);
+  const c = await get<any>("SELECT * FROM companies WHERE id = ?", companyId);
   const p = j<any>(c.profile, {});
   let text = "";
   if (p.website) {
@@ -64,28 +64,29 @@ export async function research(companyId: string) {
   );
   const inferred: any[] = [];
   if (out) {
-    run("UPDATE companies SET industry = ?, profile = ? WHERE id = ?", out.industry, JSON.stringify({ ...p, summary: out.summary, industry: out.industry }), companyId);
-    out.facts.forEach((f) => {
+    await run("UPDATE companies SET industry = ?, profile = ? WHERE id = ?", out.industry, JSON.stringify({ ...p, summary: out.summary, industry: out.industry }), companyId);
+    for (const f of out.facts) {
       const id = `inf-${slug(f.label)}`;
-      addNode(companyId, { id, type: f.type, label: f.label, detail: f.detail ?? null }, "inferred", "research", "co", "inferred");
+      await addNode(companyId, { id, type: f.type, label: f.label, detail: f.detail ?? null }, "inferred", "research", "co", "inferred");
       inferred.push({ id, ...f });
-    });
+    }
   } else if (text) {
     const title = text.split("\n")[0].trim();
     const desc = text.split("\n")[1]?.trim();
     if (desc || title) {
-      addNode(companyId, { id: "inf-site", type: "fact", label: (desc || title).slice(0, 80), detail: `From ${p.website}` }, "inferred", "research", "co", "inferred");
+      await addNode(companyId, { id: "inf-site", type: "fact", label: (desc || title).slice(0, 80), detail: `From ${p.website}` }, "inferred", "research", "co", "inferred");
       inferred.push({ label: desc || title });
     }
   }
-  emit(companyId, { type: "changed" });
+  await emit(companyId, { type: "changed" });
   return { inferred, summary: out?.summary ?? null, industry: out?.industry ?? null };
 }
 
 /* ------------------------------------------------------------------ data summary */
 
-export function dataSummary(companyId: string) {
-  const kinds = all<{ kind: string; n: number }>("SELECT kind, COUNT(*) n FROM records WHERE company_id = ? GROUP BY kind", companyId);
+export async function dataSummary(companyId: string) {
+  await loadRecords(companyId);
+  const kinds = await all<{ kind: string; n: number }>("SELECT kind, COUNT(*) n FROM records WHERE company_id = ? GROUP BY kind", companyId);
   return kinds.map((k) => {
     const recs = records(companyId, k.kind).slice(0, 400);
     const party = ["provider", "vendor", "customer", "distributor", "society", "transporter", "counterparty"].find((f) => recs.some((r) => r.data[f]));
@@ -108,8 +109,8 @@ const BANK: { topic: string; q: (name: string) => string; chips: string[]; type:
 ];
 
 export async function nextQuestion(companyId: string) {
-  const c = get<any>("SELECT * FROM companies WHERE id = ?", companyId);
-  const qa = all<any>("SELECT role, content, meta FROM messages WHERE company_id = ? AND scope = 'onboarding' ORDER BY id", companyId);
+  const c = await get<any>("SELECT * FROM companies WHERE id = ?", companyId);
+  const qa = await all<any>("SELECT role, content, meta FROM messages WHERE company_id = ? AND scope = 'onboarding' ORDER BY id", companyId);
   const asked = qa.filter((m) => m.role === "agent");
   const answered = qa.filter((m) => m.role === "user").length;
   if (asked.length > answered) {
@@ -117,8 +118,8 @@ export async function nextQuestion(companyId: string) {
     return { question: last.content, ...j<any>(last.meta, {}), done: false };
   }
   if (answered >= 9) return { done: true };
-  const data = dataSummary(companyId);
-  const nodes = all<any>("SELECT type, label, status FROM kg_nodes WHERE company_id = ?", companyId);
+  const data = await dataSummary(companyId);
+  const nodes = await all<any>("SELECT type, label, status FROM kg_nodes WHERE company_id = ?", companyId);
   let q: { question: string; chips: string[]; topic: string; level: "macro" | "micro"; done?: boolean | null } | null = null;
   if (llmEnabled()) {
     q = await json(
@@ -140,17 +141,17 @@ export async function nextQuestion(companyId: string) {
     }
     q = { question, chips: item.chips, topic: item.topic, level: asked.length < 5 ? "macro" : "micro" };
   }
-  run("INSERT INTO messages (company_id, scope, role, author, content, meta, created_at) VALUES (?,?,?,?,?,?,?)", companyId, "onboarding", "agent", "Onboarding agent", q.question, JSON.stringify({ chips: q.chips, topic: q.topic, level: q.level }), now());
+  await run("INSERT INTO messages (company_id, scope, role, author, content, meta, created_at) VALUES (?,?,?,?,?,?,?)", companyId, "onboarding", "agent", "Onboarding agent", q.question, JSON.stringify({ chips: q.chips, topic: q.topic, level: q.level }), now());
   return { ...q, done: false, index: asked.length + 1 };
 }
 
 export async function answer(companyId: string, text: string) {
-  const asked = all<any>("SELECT content, meta FROM messages WHERE company_id = ? AND scope = 'onboarding' AND role = 'agent' ORDER BY id", companyId);
+  const asked = await all<any>("SELECT content, meta FROM messages WHERE company_id = ? AND scope = 'onboarding' AND role = 'agent' ORDER BY id", companyId);
   const last = asked[asked.length - 1];
   const meta = j<any>(last?.meta, {});
-  run("INSERT INTO messages (company_id, scope, role, author, content, created_at) VALUES (?,?,?,?,?,?)", companyId, "onboarding", "user", "you", text, now());
-  const before = new Set(all<any>("SELECT id FROM kg_nodes WHERE company_id = ?", companyId).map((n) => n.id));
-  const existing = all<any>("SELECT id, type, label FROM kg_nodes WHERE company_id = ?", companyId);
+  await run("INSERT INTO messages (company_id, scope, role, author, content, created_at) VALUES (?,?,?,?,?,?)", companyId, "onboarding", "user", "you", text, now());
+  const before = new Set((await all<any>("SELECT id FROM kg_nodes WHERE company_id = ?", companyId)).map((n) => n.id));
+  const existing = await all<any>("SELECT id, type, label FROM kg_nodes WHERE company_id = ?", companyId);
   const out = await json(
     z.object({
       nodes: capped(z.object({ id: z.coerce.string(), type: NodeType.catch("fact"), label: z.string(), detail: z.string().nullish() }).catch(null as never), 10).transform((a) => a.filter(Boolean)),
@@ -162,41 +163,42 @@ export async function answer(companyId: string, text: string) {
     800,
   );
   if (out) {
-    for (const n of out.nodes) addNode(companyId, { id: slug(n.id), type: n.type, label: n.label, detail: n.detail ?? null }, "confirmed", "interview");
+    for (const n of out.nodes) await addNode(companyId, { id: slug(n.id), type: n.type, label: n.label, detail: n.detail ?? null }, "confirmed", "interview");
     for (const e of out.edges) {
       const s = existing.find((x) => x.id === e.src) ? e.src : slug(e.src);
       const d = existing.find((x) => x.id === e.dst) ? e.dst : slug(e.dst);
-      if (get("SELECT id FROM kg_nodes WHERE company_id = ? AND id = ?", companyId, s) && get("SELECT id FROM kg_nodes WHERE company_id = ? AND id = ?", companyId, d)) run("INSERT OR IGNORE INTO kg_edges (company_id, src, dst, label) VALUES (?,?,?,?)", companyId, s, d, e.label);
+      if (await get("SELECT id FROM kg_nodes WHERE company_id = ? AND id = ?", companyId, s) && await get("SELECT id FROM kg_nodes WHERE company_id = ? AND id = ?", companyId, d)) await run("INSERT OR IGNORE INTO kg_edges (company_id, src, dst, label) VALUES (?,?,?,?)", companyId, s, d, e.label);
     }
-    for (const id of out.confirm ?? []) run("UPDATE kg_nodes SET status = 'confirmed' WHERE company_id = ? AND id = ?", companyId, id);
+    for (const id of out.confirm ?? []) await run("UPDATE kg_nodes SET status = 'confirmed' WHERE company_id = ? AND id = ?", companyId, id);
   } else {
-    heuristicExtract(companyId, meta.topic ?? "fact", text);
+    await heuristicExtract(companyId, meta.topic ?? "fact", text);
   }
   // orphan nodes hang off the company
-  for (const n of all<any>("SELECT id FROM kg_nodes WHERE company_id = ? AND id != 'co' AND id NOT IN (SELECT dst FROM kg_edges WHERE company_id = ?) AND id NOT IN (SELECT src FROM kg_edges WHERE company_id = ?)", companyId, companyId, companyId))
-    run("INSERT OR IGNORE INTO kg_edges (company_id, src, dst, label) VALUES (?,?,?,?)", companyId, "co", n.id, "has");
-  emit(companyId, { type: "changed" });
-  const added = all<any>("SELECT * FROM kg_nodes WHERE company_id = ?", companyId).filter((n) => !before.has(n.id));
+  for (const n of await all<any>("SELECT id FROM kg_nodes WHERE company_id = ? AND id != 'co' AND id NOT IN (SELECT dst FROM kg_edges WHERE company_id = ?) AND id NOT IN (SELECT src FROM kg_edges WHERE company_id = ?)", companyId, companyId, companyId))
+    await run("INSERT OR IGNORE INTO kg_edges (company_id, src, dst, label) VALUES (?,?,?,?)", companyId, "co", n.id, "has");
+  await emit(companyId, { type: "changed" });
+  const added = (await all<any>("SELECT * FROM kg_nodes WHERE company_id = ?", companyId)).filter((n) => !before.has(n.id));
   return { added };
 }
 
-function heuristicExtract(companyId: string, topic: string, text: string) {
+async function heuristicExtract(companyId: string, topic: string, text: string) {
   const item = BANK.find((b) => b.topic === topic);
   const type = item?.type ?? "fact";
   const hub = `t-${topic}`;
   const hubLabel = { model: "How money comes in", costs: "Where money goes", systems: "Systems of record", parties: "Key counterparties", disagree: "Where numbers disagree", approvals: "Approvals", tax: "Tax & compliance", precedent: "Past judgement calls" }[topic] ?? "Notes";
-  addNode(companyId, { id: hub, type: topic === "approvals" ? "role" : topic === "precedent" ? "policy" : "process", label: hubLabel }, "confirmed", "interview", "co", item?.link ?? "has");
+  await addNode(companyId, { id: hub, type: topic === "approvals" ? "role" : topic === "precedent" ? "policy" : "process", label: hubLabel }, "confirmed", "interview", "co", item?.link ?? "has");
   const parts = text.split(/,|;|\band\b|\n|\.(?:\s|$)/i).map((s) => s.trim()).filter((s) => s.length > 2 && s.length < 70).slice(0, 5);
-  (parts.length ? parts : [text.slice(0, 70)]).forEach((p) => addNode(companyId, { id: `${topic}-${slug(p)}`, type, label: p, detail: text }, "confirmed", "interview", hub, item?.link ?? "has"));
+  for (const p of parts.length ? parts : [text.slice(0, 70)]) await addNode(companyId, { id: `${topic}-${slug(p)}`, type, label: p, detail: text }, "confirmed", "interview", hub, item?.link ?? "has");
 }
 
 /* ------------------------------------------------------------------ team */
 
 export async function proposeTeam(companyId: string) {
-  const c = get<any>("SELECT * FROM companies WHERE id = ?", companyId);
-  const data = dataSummary(companyId);
-  const kg = all<any>("SELECT type, label, detail FROM kg_nodes WHERE company_id = ?", companyId);
-  const transcript = all<any>("SELECT content FROM messages WHERE company_id = ? AND scope = 'onboarding' AND role = 'user'", companyId).map((m) => m.content).join(" ");
+  await loadRecords(companyId);
+  const c = await get<any>("SELECT * FROM companies WHERE id = ?", companyId);
+  const data = await dataSummary(companyId);
+  const kg = await all<any>("SELECT type, label, detail FROM kg_nodes WHERE company_id = ?", companyId);
+  const transcript = (await all<any>("SELECT content FROM messages WHERE company_id = ? AND scope = 'onboarding' AND role = 'user'", companyId)).map((m) => m.content).join(" ");
   // which case kinds will actually occur, from the data
   const caseKinds = new Set<string>();
   for (const k of ["gpu_invoice_line", "customer_invoice", "purchase_invoice", "scheme_claim", "milk_bill", "freight_invoice"])
@@ -226,19 +228,20 @@ export async function proposeTeam(companyId: string) {
   );
   const names: Record<string, string> = {};
   if (llm?.agents.length) for (const x of llm.agents) { reasons[x.id] = x.reason; if (x.name) names[x.id] = x.name; }
+  const sourceCount = (await all<any>("SELECT id FROM sources WHERE company_id = ?", companyId)).length;
   if (!llm?.agents.length)
     reasons = Object.fromEntries(
       scored.map((s) => {
         const d = data.find((x) => s.a.handles.some((h) => PIPELINES[h] && triggerKindOf(h) === x.kind));
-        const why = s.a.id === "steward" ? `${data.length} record types across ${all<any>("SELECT id FROM sources WHERE company_id = ?", companyId).length} sources need reconciling` : s.a.id === "controls_lead" ? "Keeps the rulebook and turns your corrections into rules" : d ? `${d.count} ${d.label.toLowerCase()}s from ${d.parties.slice(0, 3).join(", ") || "your sources"}` : s.fromData ? "Needed to act on the cases your data will produce" : `You mentioned ${s.hits.slice(0, 3).join(", ")}`;
+        const why = s.a.id === "steward" ? `${data.length} record types across ${sourceCount} sources need reconciling` : s.a.id === "controls_lead" ? "Keeps the rulebook and turns your corrections into rules" : d ? `${d.count} ${d.label.toLowerCase()}s from ${d.parties.slice(0, 3).join(", ") || "your sources"}` : s.fromData ? "Needed to act on the cases your data will produce" : `You mentioned ${s.hits.slice(0, 3).join(", ")}`;
         return [s.a.id, why];
       }),
     );
-  run("DELETE FROM agents WHERE company_id = ?", companyId);
+  await run("DELETE FROM agents WHERE company_id = ?", companyId);
   const order = (id: string) => (id === "steward" ? -1 : id === "controls_lead" ? 98 : id === "liaison" || id === "credit_controller" ? 97 : 0);
   scored.sort((x, y) => order(x.a.id) - order(y.a.id));
-  scored.forEach((s, i) => addAgent(companyId, s.a.id, i, { name: names[s.a.id], reason: reasons[s.a.id] ?? s.a.role, approved: 0 }));
-  return all<any>("SELECT * FROM agents WHERE company_id = ? ORDER BY seat", companyId).map((a) => ({ ...a, tools: j(a.tools, []), icon: ARCHETYPES.find((x) => x.id === a.archetype)?.icon, recommended: needed.has(a.archetype) || scored.find((s) => s.a.id === a.archetype)!.score > 0 }));
+  for (const [i, s] of scored.entries()) await addAgent(companyId, s.a.id, i, { name: names[s.a.id], reason: reasons[s.a.id] ?? s.a.role, approved: 0 });
+  return (await all<any>("SELECT * FROM agents WHERE company_id = ? ORDER BY seat", companyId)).map((a) => ({ ...a, tools: j(a.tools, []), icon: ARCHETYPES.find((x) => x.id === a.archetype)?.icon, recommended: needed.has(a.archetype) || scored.find((s) => s.a.id === a.archetype)!.score > 0 }));
 }
 
 const triggerKindOf = (caseKind: string) =>
@@ -246,7 +249,8 @@ const triggerKindOf = (caseKind: string) =>
 
 /* ------------------------------------------------------------------ policies from history */
 
-export function minePolicies(companyId: string) {
+export async function minePolicies(companyId: string) {
+  await loadRecords(companyId);
   const hist = records(companyId, "ledger_history").map((r) => r.data);
   const out: any[] = [];
   const byKind = new Map<string, any[]>();
@@ -260,11 +264,11 @@ export function minePolicies(companyId: string) {
     if (maxAcc >= minDis) continue;
     const step = maxAcc > 100000 ? 25000 : 5000;
     const value = Math.min(Math.ceil(maxAcc / step) * step, minDis - 1);
-    if (get("SELECT id FROM policies WHERE company_id = ? AND key = ?", companyId, `${kind}:materiality`)) continue;
-    const n = get<{ n: number }>("SELECT COUNT(*) n FROM policies WHERE company_id = ?", companyId)!.n;
+    if (await get("SELECT id FROM policies WHERE company_id = ? AND key = ?", companyId, `${kind}:materiality`)) continue;
+    const n = (await get<{ n: number }>("SELECT COUNT(*) n FROM policies WHERE company_id = ?", companyId))!.n;
     const id = `POL-${String(n + 1).padStart(3, "0")}`;
     const label = KIND_LABEL[kind] ?? kind;
-    run(
+    await run(
       "INSERT INTO policies (id, company_id, key, kind, title, description, params, status, origin, evidence, proposed_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
       id, companyId, `${kind}:materiality`, kind, `${label} cases: accept variances under ${inr(value)}`,
       `In your history, ${acc.length} variances up to ${inr(maxAcc)} were accepted${dis.length ? ` and ${dis.length} from ${inr(minDis)} up were disputed` : ""}. Accept variances below ${inr(value)} without disputing.`,
@@ -275,34 +279,34 @@ export function minePolicies(companyId: string) {
   }
   // precedents (past judgement calls) become corrections the Controls Lead can learn from
   for (const p of records(companyId, "precedent").map((r) => r.data)) {
-    run("INSERT OR IGNORE INTO corrections (id, company_id, work_item_id, kind, note, data, period, created_at) VALUES (?,?,?,?,?,?,?,?)", `CR-${p.ref}`, companyId, p.ref, p.kind, p.note, JSON.stringify({ type: p.type, value: Number(p.value) }), p.period, now());
+    await run("INSERT OR IGNORE INTO corrections (id, company_id, work_item_id, kind, note, data, period, created_at) VALUES (?,?,?,?,?,?,?,?)", `CR-${p.ref}`, companyId, p.ref, p.kind, p.note, JSON.stringify({ type: p.type, value: Number(p.value) }), p.period, now());
   }
-  return all<any>("SELECT * FROM policies WHERE company_id = ? ORDER BY created_at", companyId).map((p) => ({ ...p, params: j(p.params, {}), evidence: j(p.evidence, []) }));
+  return (await all<any>("SELECT * FROM policies WHERE company_id = ? ORDER BY created_at", companyId)).map((p) => ({ ...p, params: j(p.params, {}), evidence: j(p.evidence, []) }));
 }
 
 /* ------------------------------------------------------------------ finish */
 
-export function finish(companyId: string, agentIds: string[], policyIds: string[], controllerName?: string) {
-  run("UPDATE agents SET approved = 0 WHERE company_id = ?", companyId);
-  for (const id of agentIds) run("UPDATE agents SET approved = 1 WHERE company_id = ? AND id = ?", companyId, id);
+export async function finish(companyId: string, agentIds: string[], policyIds: string[], controllerName?: string) {
+  await run("UPDATE agents SET approved = 0 WHERE company_id = ?", companyId);
+  for (const id of agentIds) await run("UPDATE agents SET approved = 1 WHERE company_id = ? AND id = ?", companyId, id);
   // the gateway's own needs: there is always a steward and a controls lead
-  for (const must of ["steward", "controls_lead"]) if (!get("SELECT id FROM agents WHERE company_id = ? AND archetype = ? AND approved = 1", companyId, must)) addAgent(companyId, must, 99);
-  for (const pid of policyIds) run("UPDATE policies SET status = 'APPROVED', decided_by = 'human:controller' WHERE company_id = ? AND id = ?", companyId, pid);
-  if (controllerName) run("UPDATE companies SET controller = ? WHERE id = ?", controllerName, companyId);
-  const c = get<any>("SELECT * FROM companies WHERE id = ?", companyId);
+  for (const must of ["steward", "controls_lead"]) if (!await get("SELECT id FROM agents WHERE company_id = ? AND archetype = ? AND approved = 1", companyId, must)) await addAgent(companyId, must, 99);
+  for (const pid of policyIds) await run("UPDATE policies SET status = 'APPROVED', decided_by = 'human:controller' WHERE company_id = ? AND id = ?", companyId, pid);
+  if (controllerName) await run("UPDATE companies SET controller = ? WHERE id = ?", controllerName, companyId);
+  const c = await get<any>("SELECT * FROM companies WHERE id = ?", companyId);
   const p = j<any>(c.profile, {});
-  const data = dataSummary(companyId);
-  run("UPDATE companies SET onboarded = 1, profile = ? WHERE id = ?", JSON.stringify({ ...p, metricsTitle: "Records under watch", period: new Date().toLocaleDateString("en-IN", { month: "short", year: "numeric" }), metrics: undefined, asks: ["Where are we losing money?", "What needs my approval?", "Which source do you trust least?"], dataFound: data }), companyId);
-  for (const s of all<any>("SELECT id, name FROM sources WHERE company_id = ?", companyId)) addNode(companyId, { id: `src-${slug(s.name)}`, type: "system", label: s.name, detail: "Connected source" }, "confirmed", "connector", "co", "records in");
-  audit(companyId, "human:controller", "finish_onboarding", companyId, { agents: agentIds, policies: policyIds });
-  const created = detect(companyId);
-  emit(companyId, { type: "changed" });
+  const data = await dataSummary(companyId);
+  await run("UPDATE companies SET onboarded = 1, profile = ? WHERE id = ?", JSON.stringify({ ...p, metricsTitle: "Records under watch", period: new Date().toLocaleDateString("en-IN", { month: "short", year: "numeric" }), metrics: undefined, asks: ["Where are we losing money?", "What needs my approval?", "Which source do you trust least?"], dataFound: data }), companyId);
+  for (const s of await all<any>("SELECT id, name FROM sources WHERE company_id = ?", companyId)) await addNode(companyId, { id: `src-${slug(s.name)}`, type: "system", label: s.name, detail: "Connected source" }, "confirmed", "connector", "co", "records in");
+  await audit(companyId, "human:controller", "finish_onboarding", companyId, { agents: agentIds, policies: policyIds });
+  const created = await detect(companyId);
+  await emit(companyId, { type: "changed" });
   return { created };
 }
 
 export async function summarizeText(companyId: string, text: string, name: string) {
   const out = await chat([{ role: "system", content: "Summarise this company document in 2 sentences for a finance onboarding: what it is and any amounts, parties, clauses or thresholds that matter." }, { role: "user", content: text.slice(0, 8000) }], { maxTokens: 160 });
   const label = out ?? text.replace(/\s+/g, " ").slice(0, 140);
-  addNode(companyId, { id: `doc-${slug(name)}`, type: "fact", label: name, detail: label }, "confirmed", "document", "co", "documented in");
+  await addNode(companyId, { id: `doc-${slug(name)}`, type: "fact", label: name, detail: label }, "confirmed", "document", "co", "documented in");
   return label;
 }

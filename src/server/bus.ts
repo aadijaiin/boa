@@ -1,4 +1,4 @@
-import { EventEmitter } from "node:events";
+import { all, get, run } from "./db";
 
 export type BusEvent =
   | { type: "changed"; scope?: string }
@@ -7,22 +7,23 @@ export type BusEvent =
   | { type: "toast"; text: string; agentId?: string; workItemId?: string }
   | { type: "onboarding"; phase: string; data?: unknown };
 
-type G = typeof globalThis & { __boaBus?: EventEmitter };
-
-function bus() {
-  const g = globalThis as G;
-  if (!g.__boaBus) {
-    g.__boaBus = new EventEmitter();
-    g.__boaBus.setMaxListeners(200);
-  }
-  return g.__boaBus;
+/**
+ * Events live in the database, not in memory, so every serverless instance
+ * sees the same stream. Clients poll with the last id they saw.
+ */
+export async function emit(companyId: string, ev: BusEvent) {
+  await run("INSERT INTO events (company_id, ev, at) VALUES (?,?,?)", companyId, JSON.stringify(ev), Date.now());
 }
 
-export function emit(companyId: string, ev: BusEvent) {
-  bus().emit(companyId, ev);
+export async function eventsAfter(companyId: string, after: number) {
+  const rows = await all<{ id: number; ev: string }>("SELECT id, ev FROM events WHERE company_id = ? AND id > ? ORDER BY id LIMIT 200", companyId, after);
+  return rows.map((r) => ({ id: r.id, ...(JSON.parse(r.ev) as BusEvent) }));
 }
 
-export function subscribe(companyId: string, fn: (ev: BusEvent) => void) {
-  bus().on(companyId, fn);
-  return () => bus().off(companyId, fn);
+export async function lastEventId(companyId: string) {
+  return (await get<{ id: number | null }>("SELECT MAX(id) id FROM events WHERE company_id = ?", companyId))?.id ?? 0;
+}
+
+export async function pruneEvents() {
+  await run("DELETE FROM events WHERE at < ?", Date.now() - 10 * 60 * 1000);
 }

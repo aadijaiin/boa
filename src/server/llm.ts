@@ -42,7 +42,7 @@ export async function chat(messages: Msg[], opts: { temperature?: number; maxTok
     // reasoning models (Nemotron, DeepSeek) may prepend a <think> block — drop it
     if (!r.choices[0]?.message?.content) console.warn("[nim] no content, finish:", r.choices[0]?.finish_reason);
     const text = r.choices[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-    return text || null;
+    return text ? dedupe(text) : null;
   } catch (e) {
     console.warn("[nim] chat failed:", (e as Error).message);
     return null;
@@ -103,4 +103,14 @@ export async function json<T>(schema: z.ZodType<T>, system: string, user: string
       return null;
     }
   }
+}
+
+/** Models occasionally emit the same reply twice back to back; keep one copy. */
+export function dedupe(text: string) {
+  const t = text.trim();
+  const half = Math.floor(t.length / 2);
+  for (let n = half - 3; n <= half + 3; n++) {
+    if (n > 20 && t.slice(0, n).trim() === t.slice(n).trim()) return t.slice(0, n).trim();
+  }
+  return t;
 }

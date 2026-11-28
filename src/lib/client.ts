@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { snapshot, workItemDetail } from "@/server/queries";
 
-export type Snapshot = NonNullable<ReturnType<typeof snapshot>>;
+export type Snapshot = NonNullable<Awaited<ReturnType<typeof snapshot>>>;
 export type AgentView = Snapshot["agents"][number];
 export type WorkItemView = Snapshot["workItems"][number];
-export type Detail = NonNullable<ReturnType<typeof workItemDetail>>;
+export type Detail = NonNullable<Awaited<ReturnType<typeof workItemDetail>>>;
 
 export type LiveHandoff = { id: string; from: string; to: string; workItemId: string; label: string; at: number };
 export type Toast = { text: string; agentId?: string; workItemId?: string; at: number };
+type PolledEvent = { id: number; type: string; from: string; to: string; workItemId: string; label: string; text: string; agentId?: string };
 
 export async function api<T = unknown>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(path, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -18,7 +19,7 @@ export async function api<T = unknown>(path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
-/** Live company state: snapshot + SSE for changes, handoffs and toasts. */
+/** Live company state: snapshot + a short poll for events (works across serverless instances). */
 export function useCompany(id: string) {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [handoffs, setHandoffs] = useState<LiveHandoff[]>([]);
@@ -47,20 +48,37 @@ export function useCompany(id: string) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     refresh();
-    const es = new EventSource(`/api/c/${id}/stream`);
-    es.onmessage = (m) => {
-      const ev = JSON.parse(m.data);
-      if (ev.type === "handoff") {
-        const h = { id: `${ev.workItemId}-${Date.now()}`, from: ev.from, to: ev.to, workItemId: ev.workItemId, label: ev.label, at: Date.now() };
-        setHandoffs((xs) => [...xs.filter((x) => Date.now() - x.at < 8000), h]);
+    let cursor = -1;
+    let stop = false;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    let lastFull = Date.now();
+    const loop = async () => {
+      if (stop) return;
+      if (document.visibilityState === "visible") {
+        try {
+          const r = await api<{ cursor: number; events: PolledEvent[] }>(`/api/c/${id}/events?after=${cursor}`);
+          cursor = r.cursor;
+          for (const ev of r.events) {
+            if (ev.type === "handoff") {
+              const h = { id: `${ev.workItemId}-${ev.id}`, from: ev.from, to: ev.to, workItemId: ev.workItemId, label: ev.label, at: Date.now() };
+              setHandoffs((xs) => [...xs.filter((x) => Date.now() - x.at < 8000), h]);
+            }
+            if (ev.type === "toast") setToast({ text: ev.text, agentId: ev.agentId, workItemId: ev.workItemId, at: Date.now() });
+          }
+          if (r.events.some((ev) => ev.type === "changed" || ev.type === "step" || ev.type === "handoff") || Date.now() - lastFull > 15000) {
+            lastFull = Date.now();
+            schedule();
+          }
+        } catch {
+          /* offline or cold start; try again */
+        }
       }
-      if (ev.type === "toast") setToast({ text: ev.text, agentId: ev.agentId, workItemId: ev.workItemId, at: Date.now() });
-      if (ev.type === "changed" || ev.type === "step" || ev.type === "handoff") schedule();
+      t = setTimeout(loop, 1200);
     };
-    const poll = setInterval(refresh, 15000);
+    loop();
     return () => {
-      es.close();
-      clearInterval(poll);
+      stop = true;
+      clearTimeout(t);
     };
   }, [id, refresh, schedule]);
 

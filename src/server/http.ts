@@ -6,7 +6,7 @@ export type Ctx<P extends Record<string, string>> = { params: Promise<P> };
 export function handle<P extends Record<string, string>>(fn: (req: Request, p: P) => Promise<unknown> | unknown) {
   return async (req: Request, ctx: Ctx<P>) => {
     try {
-      boot();
+      await boot();
       const p = await ctx.params;
       const out = await fn(req, p);
       if (out instanceof Response) return out;

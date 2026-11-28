@@ -4,8 +4,8 @@ import { answer, dataSummary, nextQuestion } from "@/server/onboarding";
 
 export const GET = handle<{ id: string }>(async (_req, { id }) => ({
   next: await nextQuestion(id),
-  transcript: all("SELECT role, content, meta FROM messages WHERE company_id = ? AND scope = 'onboarding' ORDER BY id", id).map((m: { role: string; content: string; meta: string }) => ({ ...m, meta: j(m.meta, {}) })),
-  data: dataSummary(id),
+  transcript: (await all("SELECT role, content, meta FROM messages WHERE company_id = ? AND scope = 'onboarding' ORDER BY id", id)).map((m: { role: string; content: string; meta: string }) => ({ ...m, meta: j(m.meta, {}) })),
+  data: await dataSummary(id),
 }));
 
 export const POST = handle<{ id: string }>(async (req, { id }) => {

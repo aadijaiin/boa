@@ -13,9 +13,9 @@ const PILLARS = [
   { icon: BookCheck, title: "Gets better on its own", text: "Your corrections become precedents, and precedents become rules you approve. A call from March changes what happens in November." },
 ];
 
-export default function Home() {
-  boot();
-  const list = companies();
+export default async function Home() {
+  await boot();
+  const list = await companies();
   const demos = list.filter((c) => c.id === "sarvam" || c.id === "amul");
   const yours = list.filter((c) => c.id !== "sarvam" && c.id !== "amul" && c.onboarded);
   return (

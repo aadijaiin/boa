@@ -300,7 +300,7 @@ function toCanonical(kind: string, fm: Record<string, string>, row: Record<strin
   return out;
 }
 
-export function importTable(companyId: string, sourceId: string, t: Table, m: Mapping) {
+export async function importTable(companyId: string, sourceId: string, t: Table, m: Mapping) {
   const issues: string[] = [];
   if (!m.kind) return { imported: 0, issues: ["No matching record type — kept as reference only"] };
   const key = CANONICAL[m.kind].key;
@@ -322,13 +322,13 @@ export function importTable(companyId: string, sourceId: string, t: Table, m: Ma
       continue;
     }
     seen.add(ext);
-    const prev = get<{ data: string; source_id: string }>("SELECT data, source_id FROM records WHERE company_id = ? AND kind = ? AND ext_id = ?", companyId, m.kind, ext);
+    const prev = await get<{ data: string; source_id: string }>("SELECT data, source_id FROM records WHERE company_id = ? AND kind = ? AND ext_id = ?", companyId, m.kind, ext);
     if (prev && prev.source_id !== sourceId) {
       const pd = j<any>(prev.data, {});
       const amtField = ["total", "amount", "hours", "tokens_m"].find((f) => pd[f] != null && data[f] != null);
       if (amtField && Number(pd[amtField]) !== Number(data[amtField])) conflicts++;
     }
-    upsertRecord(companyId, sourceId, m.kind, ext, data);
+    await upsertRecord(companyId, sourceId, m.kind, ext, data);
     imported++;
   }
   if (missingKey) issues.push(`${missingKey} row(s) had no ${key}; gave them stable ids`);
@@ -342,19 +342,19 @@ export function importTable(companyId: string, sourceId: string, t: Table, m: Ma
 /** Profile + import every table of a source; records a step in the audit log. */
 export async function ingest(companyId: string, source: { type: string; name: string; detail?: string }, tables: Table[], text?: string) {
   const id = `${companyId}:src-${Math.random().toString(36).slice(2, 7)}`;
-  run("INSERT INTO sources (id, company_id, type, name, meta, status, created_at) VALUES (?,?,?,?,?,?,?)", id, companyId, source.type, source.name, JSON.stringify({ detail: source.detail ?? "" }), "profiling", now());
-  emit(companyId, { type: "onboarding", phase: "source", data: { id, name: source.name } });
+  await run("INSERT INTO sources (id, company_id, type, name, meta, status, created_at) VALUES (?,?,?,?,?,?,?)", id, companyId, source.type, source.name, JSON.stringify({ detail: source.detail ?? "" }), "profiling", now());
+  await emit(companyId, { type: "onboarding", phase: "source", data: { id, name: source.name } });
   const profiles: Profile[] = [];
   for (const t of tables) {
     const mapping = await mapTable(t);
-    const { imported, issues } = importTable(companyId, id, t, mapping);
+    const { imported, issues } = await importTable(companyId, id, t, mapping);
     profiles.push({ table: t.name, rows: t.total, columns: t.columns.filter((c) => c !== "__kind"), sample: t.rows.slice(0, 3).map((r) => { const { __kind, ...rest } = r; void __kind; return rest; }), mapping, issues, imported });
   }
-  graphFromData(companyId, id, source.name, profiles);
+  await graphFromData(companyId, id, source.name, profiles);
   const total = profiles.reduce((a, p) => a + p.imported, 0);
-  run("UPDATE sources SET status = ?, record_count = ?, meta = ? WHERE id = ?", "synced", total, JSON.stringify({ detail: source.detail ?? "", profiles: profiles.map((p) => ({ ...p, sample: p.sample.slice(0, 2) })), text: text?.slice(0, 4000) }), id);
-  audit(companyId, `${companyId}:steward`, "map_source", id, { name: source.name, tables: profiles.map((p) => ({ table: p.table, kind: p.mapping.kind, imported: p.imported })) });
-  emit(companyId, { type: "changed" });
+  await run("UPDATE sources SET status = ?, record_count = ?, meta = ? WHERE id = ?", "synced", total, JSON.stringify({ detail: source.detail ?? "", profiles: profiles.map((p) => ({ ...p, sample: p.sample.slice(0, 2) })), text: text?.slice(0, 4000) }), id);
+  await audit(companyId, `${companyId}:steward`, "map_source", id, { name: source.name, tables: profiles.map((p) => ({ table: p.table, kind: p.mapping.kind, imported: p.imported })) });
+  await emit(companyId, { type: "changed" });
   return { id, name: source.name, type: source.type, profiles, text: text?.slice(0, 600) };
 }
 
@@ -384,38 +384,38 @@ const PROCESS: Record<string, { id: string; label: string; party?: string; party
 
 const gslug = (s: string) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 
-function graphFromData(companyId: string, sourceId: string, sourceName: string, profiles: Profile[]) {
+async function graphFromData(companyId: string, sourceId: string, sourceName: string, profiles: Profile[]) {
   const t = now();
   const node = (id: string, type: string, label: string, detail?: string) =>
     run("INSERT OR IGNORE INTO kg_nodes (id, company_id, type, label, detail, status, origin, created_at) VALUES (?,?,?,?,?,?,?,?)", id, companyId, type, label, detail ?? null, "confirmed", "data", t);
   const edge = (a: string, b: string, l: string) => run("INSERT OR IGNORE INTO kg_edges (company_id, src, dst, label) VALUES (?,?,?,?)", companyId, a, b, l);
   const sys = `src-${gslug(sourceName)}`;
   if (profiles.some((p) => p.mapping.kind)) {
-    node(sys, "system", sourceName.replace(/\.(csv|json|xml|xlsx|sqlite)$/i, ""), `Connected source · ${profiles.reduce((a, p) => a + p.imported, 0)} records`);
+    await node(sys, "system", sourceName.replace(/\.(csv|json|xml|xlsx|sqlite)$/i, ""), `Connected source · ${profiles.reduce((a, p) => a + p.imported, 0)} records`);
   }
   for (const p of profiles) {
     const proc = p.mapping.kind ? PROCESS[p.mapping.kind] : undefined;
     if (!proc) continue;
-    node(proc.id, "process", proc.label);
-    edge("co", proc.id, "runs");
-    edge(proc.id, sys, "evidence");
+    await node(proc.id, "process", proc.label);
+    await edge("co", proc.id, "runs");
+    await edge(proc.id, sys, "evidence");
     if (proc.party) {
-      const rows = get<{ n: number }>("SELECT COUNT(*) n FROM records WHERE company_id = ? AND source_id = ?", companyId, sourceId)?.n ?? 0;
+      const rows = (await get<{ n: number }>("SELECT COUNT(*) n FROM records WHERE company_id = ? AND source_id = ?", companyId, sourceId))?.n ?? 0;
       void rows;
       const parties = new Map<string, number>();
-      for (const r of all_(companyId, sourceId, p.mapping.kind!)) {
+      for (const r of await all_(companyId, sourceId, p.mapping.kind!)) {
         const v = r[proc.party];
         if (v) parties.set(String(v), (parties.get(String(v)) ?? 0) + 1);
       }
-      [...parties.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([name, n]) => {
+      for (const [name, n] of [...parties.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)) {
         const pid = `${proc.partyType === "customer" ? "c" : "v"}-${gslug(name)}`;
-        node(pid, proc.partyType!, name, `${n} record(s) in ${sourceName}`);
-        edge(proc.id, pid, proc.verb ?? "with");
-      });
+        await node(pid, proc.partyType!, name, `${n} record(s) in ${sourceName}`);
+        await edge(proc.id, pid, proc.verb ?? "with");
+      }
     }
   }
 }
 
-function all_(companyId: string, sourceId: string, kind: string) {
-  return (allRows("SELECT data FROM records WHERE company_id = ? AND source_id = ? AND kind = ? LIMIT 500", companyId, sourceId, kind) as { data: string }[]).map((r) => j<Record<string, unknown>>(r.data, {}));
+async function all_(companyId: string, sourceId: string, kind: string) {
+  return (await allRows<{ data: string }>("SELECT data FROM records WHERE company_id = ? AND source_id = ? AND kind = ? LIMIT 500", companyId, sourceId, kind)).map((r) => j<Record<string, unknown>>(r.data, {}));
 }

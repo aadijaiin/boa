@@ -59,14 +59,29 @@ The eval runs the real runtime on a throwaway DB against **20 planted cases** ac
 | Sarvam AI / Amul data, contracts, counterparties | **Simulated.** Names used for realism only; not affiliated with either company |
 | Emails to vendors, ledger postings, GSTR-2B download | Simulated (drafted and logged, not sent) |
 
+### Deploy to Vercel
+boa runs on serverless as-is: there is no background process to keep alive.
+- **Database:** set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` (Turso is hosted SQLite, so the schema and audit triggers are unchanged). Without them a deployment falls back to `/tmp`, which resets on every cold start.
+- **Agents advance on request.** Every open tab polls `/api/c/:id/events` about once a second; after replying, that request takes the next due steps (`pump()` in `runtime.ts`). A per-case lease in the DB stops two instances running the same step.
+- **Live updates** are an `events` table read by cursor, not an in-memory stream, so every instance sees them.
+- Add `NVIDIA_API_KEY` as an environment variable for the model features.
+
+```bash
+vercel env add TURSO_DATABASE_URL production
+vercel env add TURSO_AUTH_TOKEN production
+vercel env add NVIDIA_API_KEY production
+vercel --prod
+```
+
 ## Architecture
 
 ```
 src/server/
-  db.ts            node:sqlite (built in), schema, audit triggers
+  db.ts            libSQL client (Turso, or a local SQLite file), schema, audit triggers
   gateway.ts       every agent write goes through authorize()
   audit.ts         hash chain + verify
-  runtime.ts       scheduler, case pipeline, approvals, rework, learning, feeds
+  runtime.ts       request-driven pump with leases, case pipeline, approvals, rework, learning, feeds
+  bus.ts           events table polled by cursor (works across serverless instances)
   archetypes.ts    agent roles, tools, which roles each case passes through
   domain/checks.ts deterministic checks returning explainable findings
   connectors.ts    CSV/XLSX/JSON/PDF/Tally/Sheets/Postgres/MySQL/SQLite → canonical records + graph
