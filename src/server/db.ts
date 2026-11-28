@@ -1,0 +1,133 @@
+import { DatabaseSync } from "node:sqlite";
+import fs from "node:fs";
+import path from "node:path";
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS companies (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, tagline TEXT, industry TEXT,
+  profile TEXT NOT NULL DEFAULT '{}', simulated INTEGER NOT NULL DEFAULT 1,
+  onboarded INTEGER NOT NULL DEFAULT 0, controller TEXT NOT NULL DEFAULT 'You',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sources (
+  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, type TEXT NOT NULL, name TEXT NOT NULL,
+  meta TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'new', cursor TEXT,
+  record_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS records (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, company_id TEXT NOT NULL, source_id TEXT,
+  kind TEXT NOT NULL, ext_id TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL,
+  UNIQUE(company_id, kind, ext_id)
+);
+CREATE INDEX IF NOT EXISTS rec_kind ON records(company_id, kind);
+CREATE TABLE IF NOT EXISTS kg_nodes (
+  id TEXT NOT NULL, company_id TEXT NOT NULL, type TEXT NOT NULL, label TEXT NOT NULL,
+  detail TEXT, status TEXT NOT NULL DEFAULT 'confirmed', origin TEXT NOT NULL DEFAULT 'interview',
+  created_at TEXT NOT NULL, PRIMARY KEY(company_id, id)
+);
+CREATE TABLE IF NOT EXISTS kg_edges (
+  company_id TEXT NOT NULL, src TEXT NOT NULL, dst TEXT NOT NULL, label TEXT NOT NULL,
+  PRIMARY KEY(company_id, src, dst, label)
+);
+CREATE TABLE IF NOT EXISTS agents (
+  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, archetype TEXT NOT NULL, name TEXT NOT NULL,
+  role TEXT NOT NULL, reason TEXT, tools TEXT NOT NULL, color TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'idle', current TEXT, done INTEGER NOT NULL DEFAULT 0,
+  seat INTEGER NOT NULL DEFAULT 0, approved INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS work_items (
+  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
+  subject TEXT NOT NULL, status TEXT NOT NULL, stage INTEGER NOT NULL DEFAULT 0,
+  amount REAL NOT NULL DEFAULT 0, impact REAL NOT NULL DEFAULT 0, owner TEXT,
+  state TEXT NOT NULL DEFAULT '{}', period TEXT, next_at INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS wi_company ON work_items(company_id, status);
+CREATE TABLE IF NOT EXISTS steps (
+  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, work_item_id TEXT NOT NULL, agent_id TEXT,
+  card TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}',
+  tone TEXT NOT NULL DEFAULT 'ok', created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS steps_wi ON steps(work_item_id);
+CREATE TABLE IF NOT EXISTS handoffs (
+  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
+  from_agent TEXT NOT NULL, to_agent TEXT NOT NULL, label TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, work_item_id TEXT NOT NULL,
+  requested_by TEXT NOT NULL, proposal TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  decided_by TEXT, note TEXT, created_at TEXT NOT NULL, decided_at TEXT
+);
+CREATE TABLE IF NOT EXISTS policies (
+  id TEXT NOT NULL, company_id TEXT NOT NULL, key TEXT NOT NULL, kind TEXT NOT NULL,
+  title TEXT NOT NULL, description TEXT NOT NULL, params TEXT NOT NULL, status TEXT NOT NULL,
+  origin TEXT NOT NULL, evidence TEXT NOT NULL DEFAULT '[]', version INTEGER NOT NULL DEFAULT 1,
+  proposed_by TEXT, decided_by TEXT, created_at TEXT NOT NULL, PRIMARY KEY(company_id, id)
+);
+CREATE TABLE IF NOT EXISTS corrections (
+  id TEXT NOT NULL, company_id TEXT NOT NULL, work_item_id TEXT NOT NULL, kind TEXT NOT NULL,
+  note TEXT NOT NULL, data TEXT NOT NULL, period TEXT, created_at TEXT NOT NULL, PRIMARY KEY(company_id, id)
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, company_id TEXT NOT NULL, actor TEXT NOT NULL,
+  action TEXT NOT NULL, target TEXT, allowed INTEGER NOT NULL, reason TEXT,
+  payload TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log WHEN (SELECT value FROM meta WHERE key='allow_reset') IS NULL BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, company_id TEXT NOT NULL, scope TEXT NOT NULL,
+  role TEXT NOT NULL, author TEXT, content TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feeds (
+  id TEXT PRIMARY KEY, company_id TEXT NOT NULL, name TEXT NOT NULL, every_ms INTEGER NOT NULL,
+  next_at INTEGER NOT NULL, position INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL, payload TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, company_id TEXT NOT NULL, work_item_id TEXT, entry TEXT NOT NULL,
+  debit TEXT NOT NULL, credit TEXT NOT NULL, amount REAL NOT NULL, memo TEXT, created_at TEXT NOT NULL
+);
+`;
+
+const META = `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);`;
+
+type G = typeof globalThis & { __sabhaDb?: DatabaseSync };
+
+export function db(): DatabaseSync {
+  const g = globalThis as G;
+  if (g.__sabhaDb) return g.__sabhaDb;
+  const dir = path.join(process.cwd(), "data");
+  fs.mkdirSync(dir, { recursive: true });
+  const d = new DatabaseSync(path.join(dir, "sabha.db"));
+  d.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+  d.exec(META);
+  d.exec(SCHEMA);
+  g.__sabhaDb = d;
+  return d;
+}
+
+export const now = () => new Date().toISOString();
+
+export function uid(prefix: string) {
+  return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function j<T = unknown>(s: string | null | undefined, fallback: T): T {
+  if (!s) return fallback;
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export function all<T = any>(sql: string, ...params: any[]): T[] {
+  return db().prepare(sql).all(...params) as T[];
+}
+export function get<T = any>(sql: string, ...params: any[]): T | undefined {
+  return db().prepare(sql).get(...params) as T | undefined;
+}
+export function run(sql: string, ...params: any[]) {
+  return db().prepare(sql).run(...params);
+}

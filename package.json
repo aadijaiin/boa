@@ -9,18 +9,33 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@xyflow/react": "^13.0.3",
+    "clsx": "^2.1.1",
+    "fast-xml-parser": "^5.12.1",
+    "lucide-react": "^1.83.0",
+    "mysql2": "^3.24.6",
     "next": "16.4.6",
+    "openai": "^7.65.0",
+    "papaparse": "^5.7.1",
+    "pg": "^8.23.1",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "tailwind-merge": "^3.7.1",
+    "unpdf": "^2.2.3",
+    "xlsx": "^0.18.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
-    "@types/node": "^20",
+    "@types/node": "^24.19.4",
+    "@types/papaparse": "^5.5.2",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }

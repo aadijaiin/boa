@@ -1,0 +1,495 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { z } from "zod";
+import { inr } from "@/lib/format";
+import { PIPELINES, KIND_LABEL, archetype } from "./archetypes";
+import { audit } from "./audit";
+import { emit } from "./bus";
+import { all, get, j, now, run, uid } from "./db";
+import { check, gather, triggerFor, type Finding } from "./domain/checks";
+import { records, upsertRecord, type Rec } from "./domain/records";
+import { authorize, Denied, type Actor } from "./gateway";
+import { chat, json } from "./llm";
+
+export type WorkItem = {
+  id: string; company_id: string; kind: string; title: string; subject: string; status: string; stage: number;
+  amount: number; impact: number; owner: string | null; state: string; period: string | null; next_at: number;
+  created_at: string; updated_at: string;
+};
+export type Agent = { id: string; company_id: string; archetype: string; name: string; role: string; reason: string | null; tools: string; color: string; seat: number; approved: number };
+export type Policy = { id: string; company_id: string; key: string; kind: string; title: string; description: string; params: string; status: string; origin: string; evidence: string; version: number; created_at: string };
+
+const SPEED = Number(process.env.SABHA_SPEED ?? 1);
+const dur = (base: number) => Math.round((base + Math.random() * 900) / SPEED);
+const STAGE_MS: Record<string, number> = { steward: 1600, controls_lead: 1700, contract_analyst: 1900, liaison: 2000, credit_controller: 1800 };
+
+/* ------------------------------------------------------------------ agents */
+
+const FALLBACK: Record<string, string[]> = {
+  contract_analyst: ["controls_lead"],
+  liaison: ["credit_controller", "controls_lead"],
+  credit_controller: ["liaison", "controls_lead"],
+  steward: ["controls_lead"],
+};
+
+export function agentsOf(companyId: string): Agent[] {
+  return all<Agent>("SELECT * FROM agents WHERE company_id = ? AND approved = 1 ORDER BY seat", companyId);
+}
+
+export function agentFor(companyId: string, role: string): Agent | null {
+  const team = agentsOf(companyId);
+  const hit = team.find((a) => a.archetype === role);
+  if (hit) return hit;
+  for (const f of FALLBACK[role] ?? ["ap_matcher", "controls_lead"]) {
+    const a = team.find((x) => x.archetype === f);
+    if (a) return a;
+  }
+  return team[0] ?? null;
+}
+
+const actorOf = (a: Agent | null): Actor => (a ? { id: a.id, kind: "agent", name: a.name } : { id: "system", kind: "system", name: "System" });
+
+/* ------------------------------------------------------------------ steps */
+
+function addStep(wi: WorkItem, agent: Agent | null, card: string, title: string, summary: string, detail: unknown, tone = "ok") {
+  const id = uid("ST");
+  run("INSERT INTO steps (id, company_id, work_item_id, agent_id, card, title, summary, detail, tone, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)", id, wi.company_id, wi.id, agent?.id ?? null, card, title, summary, JSON.stringify(detail ?? {}), tone, now());
+  emit(wi.company_id, { type: "step", agentId: agent?.id ?? null, workItemId: wi.id, title, card });
+  return id;
+}
+
+function handoff(wi: WorkItem, from: Agent | null, to: Agent | null, label: string) {
+  if (!from || !to || from.id === to.id) return;
+  run("INSERT INTO handoffs (id, company_id, work_item_id, from_agent, to_agent, label, created_at) VALUES (?,?,?,?,?,?,?)", uid("HO"), wi.company_id, wi.id, from.id, to.id, label, now());
+  emit(wi.company_id, { type: "handoff", from: from.id, to: to.id, workItemId: wi.id, label });
+}
+
+function save(wi: WorkItem, patch: Partial<WorkItem> & { stateObj?: any }) {
+  const state = patch.stateObj ? JSON.stringify(patch.stateObj) : wi.state;
+  const next = { ...wi, ...patch, state, updated_at: now() };
+  run(
+    "UPDATE work_items SET status=?, stage=?, impact=?, owner=?, state=?, next_at=?, updated_at=? WHERE id=?",
+    next.status, next.stage, next.impact, next.owner, next.state, next.next_at, next.updated_at, wi.id,
+  );
+  emit(wi.company_id, { type: "changed" });
+  return next as WorkItem;
+}
+
+/* ------------------------------------------------------------------ cases */
+
+export function caseCode(companyId: string) {
+  const fixed: Record<string, string> = { sarvam: "SV", amul: "AM" };
+  return fixed[companyId] ?? companyId.replace(/[^a-z]/gi, "").slice(0, 2).toUpperCase().padEnd(2, "X");
+}
+
+export function nextWorkItemId(companyId: string) {
+  const n = get<{ n: number }>("SELECT COUNT(*) AS n FROM work_items WHERE company_id = ?", companyId)!.n;
+  let id = `${caseCode(companyId)}-${1001 + n}`;
+  while (get("SELECT id FROM work_items WHERE id = ?", id)) id = `${caseCode(companyId)}-${1001 + n + Math.floor(Math.random() * 900)}`;
+  return id;
+}
+
+/** Create cases for any trigger record that does not have one yet. */
+export function detect(companyId: string) {
+  const company = get<{ onboarded: number }>("SELECT onboarded FROM companies WHERE id = ?", companyId);
+  if (!company?.onboarded) return 0;
+  let created = 0;
+  for (const kind of ["gpu_invoice_line", "customer_invoice", "purchase_invoice", "scheme_claim", "milk_bill", "freight_invoice"]) {
+    for (const rec of records(companyId, kind)) {
+      if (rec.data.__history) continue;
+      const exists = get("SELECT id FROM work_items WHERE company_id = ? AND json_extract(subject, '$.rk') = ?", companyId, `${rec.kind}:${rec.ext_id}`);
+      if (exists) continue;
+      const t = triggerFor(companyId, rec);
+      if (!t) continue;
+      createWorkItem(companyId, t.kind, t.title, { ref: rec.ext_id, rk: `${rec.kind}:${rec.ext_id}` }, t.amount, t.period);
+      created++;
+    }
+  }
+  return created;
+}
+
+export function createWorkItem(companyId: string, kind: string, title: string, subject: any, amount: number, period?: string) {
+  const id = nextWorkItemId(companyId);
+  const first = agentFor(companyId, PIPELINES[kind]?.[0] ?? "steward");
+  run(
+    "INSERT INTO work_items (id, company_id, kind, title, subject, status, stage, amount, impact, owner, state, period, next_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    id, companyId, kind, title, JSON.stringify(subject), "QUEUED", 0, amount, 0, first?.id ?? null, "{}", period ?? null, Date.now() + dur(600), now(), now(),
+  );
+  audit(companyId, "system", "open_case", id, { kind, title, amount });
+  emit(companyId, { type: "changed" });
+  return id;
+}
+
+/* ------------------------------------------------------------------ policies */
+
+export function approvedPolicies(companyId: string, kind: string): (Policy & { p: any })[] {
+  return all<Policy>("SELECT * FROM policies WHERE company_id = ? AND status = 'APPROVED' AND (kind = ? OR kind = '*') ORDER BY created_at", companyId, kind).map((p) => ({ ...p, p: j(p.params, {}) }));
+}
+
+type Decision = { mode: "close_clean" | "accept" | "auto" | "ask"; policy?: Policy; why: string; finding: Finding };
+
+function decide(companyId: string, wi: WorkItem, finding: Finding): Decision {
+  if (finding.clean) return { mode: "close_clean", why: "All sources agree.", finding };
+  let f = finding;
+  const pols = approvedPolicies(companyId, wi.kind);
+  for (const pol of pols) {
+    const p = pol.p;
+    if (p.mode === "grace_pct" && wi.kind === "scheme_claim") {
+      const m = f.metrics;
+      const allowed = Math.min(m.claimed, Math.floor(m.sold * (1 + p.value / 100)));
+      const excess = m.claimed - allowed;
+      if (excess <= 0) return { mode: "accept", policy: pol, why: `Within the ${p.value}% grace in ${pol.id}.`, finding: f };
+      f = {
+        ...f,
+        impact: excess * m.rate,
+        headline: `${excess.toLocaleString("en-IN")} of ${m.claimed.toLocaleString("en-IN")} cases are not supported after ${p.value}% grace`,
+        proposal: { ...f.proposal!, amount: allowed * m.rate, text: `Issue credit note for ${allowed.toLocaleString("en-IN")} cases (${inr(allowed * m.rate)}) incl. ${p.value}% grace; reject ${excess.toLocaleString("en-IN")} cases (${inr(excess * m.rate)})` },
+        metrics: { ...m, supported: allowed, excess },
+        notes: [...(f.notes ?? []), `Applied ${pol.id}: ${p.value}% grace over DMS sales for van sales.`],
+      };
+      if (p.auto_limit && f.impact <= p.auto_limit) return { mode: "auto", policy: pol, why: `${pol.id} lets me settle with ${p.value}% grace up to ${inr(p.auto_limit)} without asking.`, finding: f };
+    }
+    if (p.mode === "accept_below" && f.impact <= p.value) return { mode: "accept", policy: pol, why: `${inr(f.impact)} is below the ${inr(p.value)} materiality limit in ${pol.id}; not worth disputing.`, finding: f };
+    if (p.mode === "auto_execute_below" && f.impact <= p.value) return { mode: "auto", policy: pol, why: `${pol.id} lets me act on cases up to ${inr(p.value)} without asking.`, finding: f };
+  }
+  return { mode: "ask", why: `${inr(f.impact)} is above every auto-limit in the rulebook, so a person decides.`, finding: f };
+}
+
+async function explain(companyId: string, wi: WorkItem, f: Finding, decision: Decision) {
+  const base = `${f.headline}. ${f.trusted} ${decision.why}`.trim();
+  const out = await chat(
+    [
+      { role: "system", content: "You are a finance agent explaining a reconciliation decision to the company's controller. Write 2-3 plain sentences, cite the numbers and the source you trusted. Indian number formatting (lakh). No preamble." },
+      { role: "user", content: JSON.stringify({ case: wi.title, kind: KIND_LABEL[wi.kind], headline: f.headline, rows: f.rows, trusted: f.trusted, decision: decision.why, proposal: f.proposal?.text, notes: f.notes }) },
+    ],
+    { maxTokens: 220 },
+  );
+  return out || base;
+}
+
+/* ------------------------------------------------------------------ advance */
+
+type G = typeof globalThis & { __sabhaRt?: { timer: NodeJS.Timeout; busy: Set<string> } };
+
+export function ensureRuntime() {
+  const g = globalThis as G;
+  if (g.__sabhaRt) return;
+  const busy = new Set<string>();
+  const timer = setInterval(() => tick(busy).catch((e) => console.error("[runtime]", e)), 500);
+  g.__sabhaRt = { timer, busy };
+}
+
+async function tick(busy: Set<string>) {
+  const t = Date.now();
+  runFeeds(t);
+  const due = all<WorkItem>("SELECT * FROM work_items WHERE status IN ('QUEUED','WORKING') AND next_at <= ? ORDER BY next_at LIMIT 20", t);
+  for (const wi of due) {
+    if (busy.has(wi.id)) continue;
+    busy.add(wi.id);
+    advance(wi)
+      .catch((e) => console.error("[advance]", wi.id, e))
+      .finally(() => busy.delete(wi.id));
+  }
+}
+
+async function advance(wi: WorkItem) {
+  const roles = PIPELINES[wi.kind];
+  if (!roles) return save(wi, { status: "DONE" });
+  const st = j<any>(wi.state, {});
+  const role = roles[wi.stage];
+  const agent = agentFor(wi.company_id, role);
+  const subject = j<any>(wi.subject, {});
+
+  if (wi.status === "QUEUED") {
+    emit(wi.company_id, { type: "toast", text: `Gathering sources`, agentId: agent?.id, workItemId: wi.id });
+    return save(wi, { status: "WORKING", owner: agent?.id ?? null, next_at: Date.now() + dur(STAGE_MS.steward) });
+  }
+
+  const goNext = (w: WorkItem, label: string, stateObj: any) => {
+    const nextRole = roles[w.stage + 1];
+    if (!nextRole) return save(w, { status: "DONE", owner: null, stateObj });
+    const nextAgent = agentFor(w.company_id, nextRole);
+    handoff(w, agent, nextAgent, label);
+    emit(w.company_id, { type: "toast", text: toastFor(nextRole), agentId: nextAgent?.id, workItemId: w.id });
+    return save(w, { stage: w.stage + 1, owner: nextAgent?.id ?? null, next_at: Date.now() + dur(STAGE_MS[nextRole] ?? 2200), stateObj });
+  };
+
+  if (role === "steward") {
+    const sources = gather(wi.company_id, wi.kind, subject);
+    const missing = sources.filter((s) => s.missing);
+    addStep(wi, agent, "sources", `Gathered ${sources.length - missing.length} of ${sources.length} sources`, missing.length ? `Missing: ${missing.map((m) => m.label).join(", ")}` : sources.map((s) => s.label).join(" · "), { sources }, missing.length ? "warn" : "ok");
+    return goNext(wi, "sources", { ...st, sources });
+  }
+
+  if (archetype(role)?.handles.includes(wi.kind)) {
+    const f = check(wi.company_id, wi.kind, subject);
+    addStep(wi, agent, "findings", f.headline, f.verdict, { finding: f }, f.clean ? "ok" : "bad");
+    const next = save(wi, { impact: f.impact, stateObj: { ...st, finding: f } });
+    if (f.clean) {
+      audit(wi.company_id, agent?.id ?? "system", "close_clean", wi.id, { verdict: f.verdict });
+      return save(next, { status: "DONE", owner: null, stateObj: { ...st, finding: f, resolution: "clean" } });
+    }
+    return goNext(next, "findings", { ...st, finding: f });
+  }
+
+  if (role === "contract_analyst") {
+    const f: Finding = st.finding;
+    const summary = f.citations.length ? f.citations.map((c) => `${c.id} ${c.title}`).join(" · ") : "No contract clauses found; using the rulebook";
+    addStep(wi, agent, "contract", f.proposal ? `${f.proposal.label}: ${inr(f.proposal.amount)}` : "Checked contract", summary, { citations: f.citations, notes: f.notes, proposal: f.proposal });
+    return goNext(wi, "proposal", st);
+  }
+
+  if (role === "controls_lead") {
+    if (st.decision && wi.status === "WORKING" && st.approvalDecided) {
+      // resumed after a human decision
+      return goNext(wi, st.approvalDecided === "rejected" ? "closed" : "approved", st);
+    }
+    const d = decide(wi.company_id, wi, st.finding);
+    const explanation = await explain(wi.company_id, wi, d.finding, d);
+    const stateObj = { ...st, finding: d.finding, decision: { mode: d.mode, policyId: d.policy?.id, why: d.why, explanation } };
+    if (d.mode === "accept") {
+      addStep(wi, agent, "rule", `Accepted under ${d.policy!.id}`, d.why, { policy: d.policy, explanation });
+      audit(wi.company_id, agent!.id, "accept_variance", wi.id, { policyId: d.policy!.id, impact: d.finding.impact });
+      return save(wi, { status: "DONE", owner: null, impact: d.finding.impact, stateObj: { ...stateObj, resolution: "accepted" } });
+    }
+    if (d.mode === "auto") {
+      addStep(wi, agent, "rule", `Auto-approved under ${d.policy!.id}`, d.why, { policy: d.policy, explanation, proposal: d.finding.proposal });
+      return goNext(save(wi, { impact: d.finding.impact }), "auto-approved", stateObj);
+    }
+    // ask a human
+    try {
+      authorize(wi.company_id, actorOf(agent), "request_approval", wi.id, { amount: d.finding.proposal?.amount });
+    } catch (e) {
+      if (!(e instanceof Denied)) throw e;
+    }
+    const apId = uid("AP");
+    run("INSERT INTO approvals (id, company_id, work_item_id, requested_by, proposal, status, created_at) VALUES (?,?,?,?,?,?,?)", apId, wi.company_id, wi.id, agent?.id ?? "system", JSON.stringify(d.finding.proposal ?? {}), "pending", now());
+    addStep(wi, agent, "approval", `Needs your OK: ${d.finding.proposal?.label ?? "decision"}`, d.finding.proposal?.text ?? d.why, { explanation, proposal: d.finding.proposal, approvalId: apId }, "warn");
+    emit(wi.company_id, { type: "toast", text: `Needs your OK`, agentId: agent?.id, workItemId: wi.id });
+    return save(wi, { status: "NEEDS_YOU", owner: agent?.id ?? null, impact: d.finding.impact, stateObj: { ...stateObj, approvalId: apId } });
+  }
+
+  // executor: liaison / credit controller
+  return execute(wi, agent, st);
+}
+
+const toastFor = (role: string) =>
+  ({ steward: "Gathering sources", controls_lead: "Checking the rulebook", contract_analyst: "Reading the contract", liaison: "Drafting the message", credit_controller: "Posting the entry" })[role] ??
+  `${archetype(role)?.name ?? "Agent"} checking`;
+
+async function execute(wi: WorkItem, agent: Agent | null, st: any) {
+  const f: Finding = st.finding;
+  const p = f.proposal!;
+  const company = get<{ name: string }>("SELECT name FROM companies WHERE id = ?", wi.company_id)!;
+  const authz = st.approvalId ? { approvalId: st.approvalId } : st.decision?.policyId ? { policyId: st.decision.policyId } : {};
+  const amount = st.adjusted?.amount ?? p.amount;
+  try {
+    authorize(wi.company_id, actorOf(agent), "post_ledger", wi.id, { amount, ...authz, autoLimit: 0 });
+    authorize(wi.company_id, actorOf(agent), "send_message", wi.id, { to: p.counterparty, ...authz });
+  } catch (e) {
+    if (e instanceof Denied) {
+      addStep(wi, agent, "denied", "Blocked by the gateway", e.reason, {}, "bad");
+      return save(wi, { status: "DONE", owner: null, stateObj: { ...st, resolution: "blocked" } });
+    }
+    throw e;
+  }
+  const letter = await draftLetter(company.name, wi, f, amount, st.adjusted?.note);
+  const entry = ledgerFor(p.action, amount, p.counterparty);
+  run("INSERT INTO ledger (company_id, work_item_id, entry, debit, credit, amount, memo, created_at) VALUES (?,?,?,?,?,?,?,?)", wi.company_id, wi.id, `JE-${7000 + (get<{ n: number }>("SELECT COUNT(*) n FROM ledger")!.n)}`, entry.debit, entry.credit, amount, p.text, now());
+  addStep(wi, agent, "letter", `${cardTitle(p.action)} sent to ${p.counterparty}`, letter.subject, { letter, entry, amount }, "ok");
+  run("INSERT INTO messages (company_id, scope, role, author, content, meta, created_at) VALUES (?,?,?,?,?,?,?)", wi.company_id, `wi:${wi.id}`, "outbound", agent?.name ?? "agent", letter.body, JSON.stringify({ to: p.counterparty, subject: letter.subject }), now());
+  return save(wi, { status: "DONE", owner: null, stateObj: { ...st, resolution: "executed", executed: { amount, letter, entry } } });
+}
+
+const cardTitle = (a: string) => ({ dispute: "Dispute", supplementary_invoice: "Supplementary invoice", credit_note: "Credit note", hold_gst: "Payment advice", short_pay: "Debit note", block: "Payment block", partial_credit: "Credit note", top_up: "Payment" })[a] ?? "Message";
+
+function ledgerFor(action: string, amount: number, cp: string) {
+  switch (action) {
+    case "dispute": return { debit: `Receivable — ${cp} (disputed)`, credit: "Compute expense" };
+    case "supplementary_invoice": return { debit: `Accounts receivable — ${cp}`, credit: "API revenue" };
+    case "credit_note": return { debit: "API revenue", credit: `Accounts receivable — ${cp}` };
+    case "hold_gst": return { debit: "GST input credit (pending 2B)", credit: "Input credit available" };
+    case "short_pay": return { debit: `Accounts payable — ${cp}`, credit: "Purchase variance" };
+    case "block": return { debit: `Accounts payable — ${cp}`, credit: "Duplicate invoice reversal" };
+    case "partial_credit": return { debit: "Trade scheme expense", credit: `Distributor — ${cp}` };
+    case "top_up": return { debit: "Milk procurement", credit: `Accounts payable — ${cp}` };
+  }
+  return { debit: "Suspense", credit: `Accounts payable — ${cp}` };
+}
+
+async function draftLetter(companyName: string, wi: WorkItem, f: Finding, amount: number, note?: string) {
+  const p = f.proposal!;
+  const subject = `${cardTitle(p.action)}: ${wi.title} — ${inr(amount)}`;
+  const fallback = [
+    `Dear ${p.counterparty} team,`,
+    "",
+    `${p.text.replace(inr(p.amount), inr(amount))}.`,
+    "",
+    ...f.rows.map((r) => `• ${r.label}: ${r.value}${r.delta ? ` (${r.delta})` : ""}`),
+    "",
+    f.citations.length ? `Basis: ${f.citations.map((c) => `${c.id} (${c.title})`).join("; ")}.` : "",
+    note ? `Note from our controller: ${note}` : "",
+    "",
+    `Regards,\nFinance operations, ${companyName}`,
+  ].filter((x) => x !== null).join("\n");
+  const body = await chat(
+    [
+      { role: "system", content: `You write short, firm, polite finance emails for ${companyName}. Cite the evidence and clauses given. Max 140 words. No subject line, start with the greeting.` },
+      { role: "user", content: JSON.stringify({ to: p.counterparty, action: p.label, amount: inr(amount), case: wi.title, evidence: f.rows, clauses: f.citations, note }) },
+    ],
+    { maxTokens: 320 },
+  );
+  return { to: p.counterparty, subject, body: body || fallback };
+}
+
+/* ------------------------------------------------------------------ human decisions */
+
+const human = (name = "Controller"): Actor => ({ id: "human:controller", kind: "human", name });
+
+export async function decideApproval(companyId: string, approvalId: string, decision: "approve" | "reject" | "yes_but", note: string) {
+  const ap = get<any>("SELECT * FROM approvals WHERE id = ? AND company_id = ?", approvalId, companyId);
+  if (!ap || ap.status !== "pending") throw new Error("approval not pending");
+  const wi = get<WorkItem>("SELECT * FROM work_items WHERE id = ?", ap.work_item_id)!;
+  const st = j<any>(wi.state, {});
+  authorize(companyId, human(), "approve", wi.id, { requestedBy: ap.requested_by, decision, note });
+  const status = decision === "reject" ? "rejected" : "approved";
+  run("UPDATE approvals SET status = ?, decided_by = ?, note = ?, decided_at = ? WHERE id = ?", status, "human:controller", note || null, now(), approvalId);
+  const controls = agentFor(companyId, "controls_lead");
+  const f: Finding = st.finding;
+
+  if (decision === "reject") {
+    addStep(wi, null, "human", "You rejected the proposal", note || "No reason given", { decision }, "bad");
+    const c = recordCorrection(companyId, wi, "reject", note, { impact: f.impact });
+    save(wi, { status: "DONE", owner: null, stateObj: { ...st, approvalDecided: "rejected", resolution: "rejected" } });
+    if (c) await maybeLearn(companyId, wi.kind, c.type);
+    return;
+  }
+
+  let adjusted: any = null;
+  if (decision === "yes_but" && note) {
+    adjusted = await reworkFromNote(companyId, wi, f, note);
+    addStep(wi, null, "human", "You said yes, but…", note, { decision }, "warn");
+    addStep(wi, controls, "rework", `Reworked: ${adjusted.summary}`, adjusted.why, { adjusted }, "ok");
+    const c = recordCorrection(companyId, wi, adjusted.type, note, adjusted);
+    if (c) await maybeLearn(companyId, wi.kind, c.type);
+  } else {
+    addStep(wi, null, "human", "You approved", note || f.proposal?.text || "", { decision }, "ok");
+  }
+  const w2 = save(wi, { status: "WORKING", next_at: Date.now() + dur(900), stateObj: { ...st, approvalDecided: "approved", adjusted } });
+  // hand to executor
+  const roles = PIPELINES[wi.kind];
+  const execRole = roles[roles.length - 1];
+  const exec = agentFor(companyId, execRole);
+  handoff(w2, controls, exec, "approved");
+  save(w2, { stage: roles.length - 1, owner: exec?.id ?? null, next_at: Date.now() + dur(1800) });
+}
+
+async function reworkFromNote(companyId: string, wi: WorkItem, f: Finding, note: string) {
+  const m = f.metrics;
+  const schema = z.object({ type: z.enum(["grace_pct", "adjust_amount", "materiality", "other"]), value: z.number().nullable(), summary: z.string(), why: z.string() });
+  const parsed = await json(
+    schema,
+    `A finance controller approved an agent's proposal "with a but". Classify the instruction. grace_pct = allow a percentage tolerance/grace; adjust_amount = use a specific rupee amount; materiality = ignore amounts below a threshold; other = anything else. value is the number (percent or rupees) or null.`,
+    JSON.stringify({ proposal: f.proposal, metrics: m, note }),
+    300,
+  );
+  const pct = note.match(/(\d+(?:\.\d+)?)\s*%/);
+  const lakh = note.match(/(\d+(?:\.\d+)?)\s*(l|lakh|lac)\b/i);
+  const rupees = note.match(/₹\s?([\d,]+(?:\.\d+)?)/);
+  const type = parsed?.type ?? (pct ? "grace_pct" : lakh || rupees ? "adjust_amount" : "other");
+  const value = parsed?.value ?? (pct ? Number(pct[1]) : lakh ? Number(lakh[1]) * 1e5 : rupees ? Number(rupees[1].replace(/,/g, "")) : null);
+  let amount = f.proposal?.amount ?? 0;
+  let summary = parsed?.summary ?? "applied your note";
+  let why = parsed?.why ?? `Following your instruction: "${note}".`;
+  if (type === "grace_pct" && value != null && wi.kind === "scheme_claim") {
+    const allowed = Math.min(m.claimed, Math.floor(m.sold * (1 + value / 100)));
+    amount = allowed * m.rate;
+    summary = `credit ${allowed.toLocaleString("en-IN")} cases (${value}% grace) = ${inr(amount)}`;
+    why = `You allowed ${value}% grace over DMS sales. ${allowed.toLocaleString("en-IN")} cases are credited; ${(m.claimed - allowed).toLocaleString("en-IN")} are still rejected.`;
+  } else if (type === "grace_pct" && value != null) {
+    amount = Math.max(0, (f.proposal?.amount ?? 0) * (1 - value / 100));
+    summary = `reduced by ${value}% to ${inr(amount)}`;
+  } else if (type === "adjust_amount" && value != null) {
+    amount = value;
+    summary = `amount set to ${inr(amount)}`;
+  }
+  return { type, value, amount, summary, why, note };
+}
+
+/* ------------------------------------------------------------------ learning */
+
+function recordCorrection(companyId: string, wi: WorkItem, rawType: string, note: string, data: any) {
+  let type = rawType;
+  if (rawType === "reject" && /small|immaterial|not worth|too little|ignore|below/i.test(note)) type = "materiality";
+  if (type === "other" || type === "reject") {
+    run("INSERT INTO corrections (id, company_id, work_item_id, kind, note, data, period, created_at) VALUES (?,?,?,?,?,?,?,?)", uid("CR"), companyId, wi.id, wi.kind, note || "rejected", JSON.stringify({ type, ...data }), wi.period, now());
+    return null;
+  }
+  const id = uid("CR");
+  run("INSERT INTO corrections (id, company_id, work_item_id, kind, note, data, period, created_at) VALUES (?,?,?,?,?,?,?,?)", id, companyId, wi.id, wi.kind, note, JSON.stringify({ type, ...data }), wi.period, now());
+  audit(companyId, "human:controller", "correction", wi.id, { type, note });
+  return { id, type };
+}
+
+/** Two corrections of the same shape → the Controls Lead proposes a general rule. */
+export async function maybeLearn(companyId: string, kind: string, type: string) {
+  const cs = all<any>("SELECT * FROM corrections WHERE company_id = ? AND kind = ? ORDER BY created_at", companyId, kind)
+    .map((c) => ({ ...c, d: j<any>(c.data, {}) }))
+    .filter((c) => c.d.type === type);
+  if (cs.length < 2) return;
+  const existing = get("SELECT id FROM policies WHERE company_id = ? AND kind = ? AND json_extract(params, '$.mode') = ? AND status IN ('PROPOSED','APPROVED')", companyId, kind, type === "materiality" ? "accept_below" : type);
+  if (existing) return;
+  const controls = agentFor(companyId, "controls_lead");
+  let params: any;
+  let title: string;
+  let description: string;
+  if (type === "grace_pct") {
+    const vals = cs.map((c) => Number(c.d.value)).filter((v) => !Number.isNaN(v));
+    const v = Math.min(...vals);
+    params = { mode: "grace_pct", value: v, auto_limit: 200000 };
+    title = `${KIND_LABEL[kind]}s: ${v}% grace, settle the rest automatically`;
+    description = `You allowed ${vals.map((x) => `${x}%`).join(" and ")} grace on ${cs.length} past ${KIND_LABEL[kind].toLowerCase()}s. Apply ${v}% grace over recorded sales and credit the supported amount without asking when the rejected part is under ${inr(200000)}.`;
+  } else if (type === "materiality") {
+    const v = Math.ceil(Math.max(...cs.map((c) => Number(c.d.impact ?? 0))) / 1000) * 1000;
+    params = { mode: "accept_below", value: v };
+    title = `${KIND_LABEL[kind]}s: accept variances under ${inr(v)}`;
+    description = `You rejected ${cs.length} disputes as too small. Accept variances below ${inr(v)} without disputing.`;
+  } else {
+    return;
+  }
+  const n = get<{ n: number }>("SELECT COUNT(*) n FROM policies WHERE company_id = ?", companyId)!.n;
+  const id = `POL-${String(n + 1).padStart(3, "0")}`;
+  try {
+    authorize(companyId, actorOf(controls), "propose_policy", id, { kind, params });
+  } catch {
+    return;
+  }
+  run(
+    "INSERT INTO policies (id, company_id, key, kind, title, description, params, status, origin, evidence, proposed_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+    id, companyId, `${kind}:${type}`, kind, title, description, JSON.stringify(params), "PROPOSED", "learned",
+    JSON.stringify(cs.map((c) => ({ workItemId: c.work_item_id, note: c.note, period: c.period }))), controls?.id ?? null, now(),
+  );
+  emit(companyId, { type: "toast", text: `Proposed a new rule ${id}`, agentId: controls?.id });
+  emit(companyId, { type: "changed" });
+}
+
+export function decidePolicy(companyId: string, policyId: string, approve: boolean) {
+  authorize(companyId, human(), "approve", policyId, { policy: policyId });
+  run("UPDATE policies SET status = ?, decided_by = 'human:controller' WHERE id = ? AND company_id = ?", approve ? "APPROVED" : "REJECTED", policyId, companyId);
+  emit(companyId, { type: "changed" });
+}
+
+/* ------------------------------------------------------------------ feeds */
+
+function runFeeds(t: number) {
+  const feeds = all<any>("SELECT f.* FROM feeds f JOIN companies c ON c.id = f.company_id WHERE c.onboarded = 1 AND f.next_at <= ? AND f.position < f.total", t);
+  for (const f of feeds) {
+    const items = j<any[]>(f.payload, []);
+    const batch = items[f.position];
+    for (const r of batch ?? []) upsertRecord(f.company_id, r.source_id ?? null, r.kind, r.ext_id, r.data);
+    run("UPDATE feeds SET position = position + 1, next_at = ? WHERE id = ?", t + f.every_ms, f.id);
+    audit(f.company_id, "system", "sync_feed", f.id, { batch: f.position + 1, records: batch?.length ?? 0 });
+    detect(f.company_id);
+  }
+}
+
+export type { Rec };
