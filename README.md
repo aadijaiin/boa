@@ -29,7 +29,7 @@ npm run dev                  # http://localhost:3000
 - **Reset demo** reseeds a demo company.
 
 ### LLM: NVIDIA NIM
-`NVIDIA_API_KEY` switches on NIM (OpenAI-compatible, `https://integrate.api.nvidia.com/v1`, default model `meta/llama-3.3-70b-instruct`, override with `NIM_MODEL`). NIM handles:
+`NVIDIA_API_KEY` switches on NIM (OpenAI-compatible, `https://integrate.api.nvidia.com/v1`, default model `nvidia/nemotron-3.5-super-vl-120b-a12b`, override with `NIM_MODEL`). NIM handles:
 - interview questions and graph extraction
 - column mapping for unfamiliar tables
 - team reasons

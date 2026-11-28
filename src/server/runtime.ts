@@ -388,7 +388,7 @@ export async function decideApproval(companyId: string, approvalId: string, deci
 
 async function reworkFromNote(companyId: string, wi: WorkItem, f: Finding, note: string) {
   const m = f.metrics;
-  const schema = z.object({ type: z.enum(["grace_pct", "adjust_amount", "materiality", "other"]), value: z.number().nullable(), summary: z.string(), why: z.string() });
+  const schema = z.object({ type: z.string().transform((t) => (["grace_pct", "adjust_amount", "materiality"].includes(t) ? t : "other") as "grace_pct" | "adjust_amount" | "materiality" | "other"), value: z.coerce.number().nullish().catch(null), summary: z.string().nullish(), why: z.string().nullish() });
   const parsed = await json(
     schema,
     `A finance controller approved an agent's proposal "with a but". Classify the instruction. grace_pct = allow a percentage tolerance/grace; adjust_amount = use a specific rupee amount; materiality = ignore amounts below a threshold; other = anything else. value is the number (percent or rupees) or null.`,

@@ -6,7 +6,7 @@ import type { z } from "zod";
  * fallback, so the product keeps working (and stays explainable) without a key.
  */
 const BASE = process.env.NIM_BASE_URL || "https://integrate.api.nvidia.com/v1";
-export const MODEL = process.env.NIM_MODEL || "meta/llama-3.3-70b-instruct";
+export const MODEL = process.env.NIM_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b";
 
 let client: OpenAI | null = null;
 function nim() {
@@ -30,13 +30,17 @@ export async function chat(messages: Msg[], opts: { temperature?: number; maxTok
   const c = nim();
   if (!c || !llmEnabled()) return null;
   try {
-    const r = await c.chat.completions.create({
+    // Nemotron 3.5 reasons by default and can spend the whole budget thinking; these calls are short and structured.
+    const body = {
       model: MODEL,
       messages,
       temperature: opts.temperature ?? 0.2,
       max_tokens: opts.maxTokens ?? 700,
-    });
+      ...(process.env.NIM_THINKING === "on" ? {} : { chat_template_kwargs: { enable_thinking: false } }),
+    };
+    const r = await c.chat.completions.create(body as Parameters<typeof c.chat.completions.create>[0] & { stream?: false });
     // reasoning models (Nemotron, DeepSeek) may prepend a <think> block — drop it
+    if (!r.choices[0]?.message?.content) console.warn("[nim] no content, finish:", r.choices[0]?.finish_reason);
     const text = r.choices[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     return text || null;
   } catch (e) {
@@ -50,20 +54,38 @@ function extractJson(text: string): unknown {
   const body = fenced ? fenced[1] : text;
   const start = body.search(/[\[{]/);
   if (start < 0) throw new Error("no json");
-  const open = body[start];
-  const close = open === "{" ? "}" : "]";
-  const end = body.lastIndexOf(close);
-  return JSON.parse(body.slice(start, end + 1));
+  // walk to the matching close bracket, so trailing prose or a second object is ignored
+  let depth = 0;
+  let inStr = false;
+  for (let i = start; i < body.length; i++) {
+    const ch = body[i];
+    if (inStr) {
+      if (ch === "\\") i++;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === "{" || ch === "[") depth++;
+    else if (ch === "}" || ch === "]") {
+      depth--;
+      if (depth === 0) return JSON.parse(body.slice(start, i + 1));
+    }
+  }
+  return JSON.parse(body.slice(start));
 }
 
 /** Ask for JSON matching a zod schema; one repair attempt; null on failure. */
 export async function json<T>(schema: z.ZodType<T>, system: string, user: string, maxTokens = 900): Promise<T | null> {
   const sys = `${system}\nRespond with ONLY valid JSON. No prose, no markdown fences.`;
   const first = await chat([{ role: "system", content: sys }, { role: "user", content: user }], { maxTokens, temperature: 0.1 });
-  if (!first) return null;
+  if (!first) {
+    console.warn("[nim] empty reply");
+    return null;
+  }
   try {
     return schema.parse(extractJson(first));
   } catch (e) {
+    console.warn("[nim] invalid json:", (e as Error).message.slice(0, 200), "| reply:", first.slice(0, 200));
     const repair = await chat(
       [
         { role: "system", content: sys },
@@ -76,7 +98,8 @@ export async function json<T>(schema: z.ZodType<T>, system: string, user: string
     if (!repair) return null;
     try {
       return schema.parse(extractJson(repair));
-    } catch {
+    } catch (e2) {
+      console.warn("[nim] repair failed:", (e2 as Error).message.slice(0, 200));
       return null;
     }
   }

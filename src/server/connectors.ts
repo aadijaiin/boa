@@ -247,7 +247,7 @@ export function heuristicMap(columns: string[], sample: Record<string, any>[]): 
 async function llmMap(columns: string[], sample: Record<string, any>[]): Promise<Mapping | null> {
   const spec = Object.entries(CANONICAL).map(([k, v]) => `${k} (${v.label}): ${v.fields.join(", ")}`).join("\n");
   const out = await json(
-    z.object({ kind: z.string().nullable(), fieldMap: z.record(z.string(), z.string()), confidence: z.number() }),
+    z.object({ kind: z.string().nullish().transform((k) => k ?? null), fieldMap: z.record(z.string(), z.string().nullish()).nullish().transform((m) => Object.fromEntries(Object.entries(m ?? {}).filter(([, v]) => !!v)) as Record<string, string>), confidence: z.coerce.number().catch(0.6) }),
     `You are a data steward mapping a company's table onto canonical finance record kinds.\nKinds:\n${spec}\nReturn {kind, fieldMap: {canonical_field: source_column}, confidence 0-1}. Use kind null if nothing fits. Only use source columns that exist.`,
     JSON.stringify({ columns, sample: sample.slice(0, 3) }),
     500,

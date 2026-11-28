@@ -12,6 +12,10 @@ import { triggerFor } from "./domain/checks";
 import { addAgent } from "./sim/seed";
 
 const NODE_TYPES = ["company", "department", "role", "process", "vendor", "customer", "system", "policy", "metric", "fact"] as const;
+const NodeType = z.string().transform((t) => ((NODE_TYPES as readonly string[]).includes(t?.toLowerCase()) ? t.toLowerCase() : "fact") as (typeof NODE_TYPES)[number]);
+const asObj = (fallbackKey: string) => (v: unknown) => (typeof v === "string" ? { [fallbackKey]: v } : v);
+const edgeIn = (v: any) => (v && typeof v === "object" ? { src: v.src ?? v.source ?? v.from, dst: v.dst ?? v.target ?? v.to, label: v.label ?? v.relation ?? v.type } : v);
+const capped = <T extends z.ZodTypeAny>(item: T, n: number) => z.array(item).nullish().transform((a) => (a ?? []).slice(0, n));
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "x";
 
 /* ------------------------------------------------------------------ start */
@@ -53,8 +57,8 @@ export async function research(companyId: string) {
     }
   }
   const out = await json(
-    z.object({ industry: z.string(), summary: z.string(), facts: z.array(z.object({ type: z.enum(NODE_TYPES), label: z.string(), detail: z.string().optional() })).max(10) }),
-    "You research a company before a finance onboarding interview. From the text, infer industry, a one-sentence summary of how it makes and spends money, and up to 10 facts as typed entities (departments, products/processes, likely vendors/customers, systems). Only what the text supports.",
+    z.object({ industry: z.string().nullish(), summary: z.string().nullish(), facts: capped(z.preprocess(asObj("label"), z.object({ type: NodeType.catch("fact"), label: z.string(), detail: z.string().nullish() })), 10) }),
+    `You research a company before a finance onboarding interview. From the text, infer industry, a one-sentence summary of how it makes and spends money, and up to 10 facts as typed entities. Only what the text supports. Shape: {"industry": "...", "summary": "...", "facts": [{"type": "process|vendor|customer|system|department|role|metric|fact", "label": "short name", "detail": "..."}]}`,
     JSON.stringify({ name: c.name, about: p.about, website: p.website, text }),
     700,
   );
@@ -63,7 +67,7 @@ export async function research(companyId: string) {
     run("UPDATE companies SET industry = ?, profile = ? WHERE id = ?", out.industry, JSON.stringify({ ...p, summary: out.summary, industry: out.industry }), companyId);
     out.facts.forEach((f) => {
       const id = `inf-${slug(f.label)}`;
-      addNode(companyId, { id, type: f.type, label: f.label, detail: f.detail }, "inferred", "research", "co", "inferred");
+      addNode(companyId, { id, type: f.type, label: f.label, detail: f.detail ?? null }, "inferred", "research", "co", "inferred");
       inferred.push({ id, ...f });
     });
   } else if (text) {
@@ -115,10 +119,10 @@ export async function nextQuestion(companyId: string) {
   if (answered >= 9) return { done: true };
   const data = dataSummary(companyId);
   const nodes = all<any>("SELECT type, label, status FROM kg_nodes WHERE company_id = ?", companyId);
-  let q: { question: string; chips: string[]; topic: string; level: "macro" | "micro"; done?: boolean } | null = null;
+  let q: { question: string; chips: string[]; topic: string; level: "macro" | "micro"; done?: boolean | null } | null = null;
   if (llmEnabled()) {
     q = await json(
-      z.object({ question: z.string(), chips: z.array(z.string()).max(4), topic: z.string(), level: z.enum(["macro", "micro"]), done: z.boolean().optional() }),
+      z.object({ question: z.string(), chips: capped(z.string(), 4), topic: z.string().nullish().transform((t) => t ?? "general"), level: z.string().nullish().transform((l) => (l === "micro" ? "micro" : "macro") as "macro" | "micro"), done: z.boolean().nullish() }),
       `You interview a company's finance lead to build a knowledge graph and decide which finance agents to hire. Ask ONE short question at a time. Go breadth-first (business model, costs, revenue, systems, counterparties, approvals, tax/compliance, past judgement calls), then drill into the thinnest or riskiest area with micro questions. Use what the data already shows — refer to specific counterparties or record types found. Offer 3 short likely answers as chips. Set done=true when you have enough (max 9 questions). Questions asked so far: ${asked.length}.`,
       JSON.stringify({ company: c.name, profile: j(c.profile, {}), dataFound: data, graph: nodes.map((n) => `${n.type}:${n.label}${n.status === "inferred" ? " (unconfirmed)" : ""}`), transcript: qa.map((m) => `${m.role === "agent" ? "Q" : "A"}: ${m.content}`) }),
       400,
@@ -149,16 +153,16 @@ export async function answer(companyId: string, text: string) {
   const existing = all<any>("SELECT id, type, label FROM kg_nodes WHERE company_id = ?", companyId);
   const out = await json(
     z.object({
-      nodes: z.array(z.object({ id: z.string(), type: z.enum(NODE_TYPES), label: z.string(), detail: z.string().optional() })).max(10),
-      edges: z.array(z.object({ src: z.string(), dst: z.string(), label: z.string() })).max(14),
-      confirm: z.array(z.string()).optional(),
+      nodes: capped(z.object({ id: z.coerce.string(), type: NodeType.catch("fact"), label: z.string(), detail: z.string().nullish() }).catch(null as never), 10).transform((a) => a.filter(Boolean)),
+      edges: capped(z.preprocess(edgeIn, z.object({ src: z.coerce.string(), dst: z.coerce.string(), label: z.string().nullish().transform((l) => l ?? "related") })).catch(null as never), 14).transform((a) => a.filter(Boolean)),
+      confirm: capped(z.string(), 20),
     }),
-    "Extract a company knowledge graph update from an onboarding answer. Return new typed nodes (short labels, kebab-case ids) and edges connecting them to existing node ids (use 'co' for the company). List ids of existing 'inferred' nodes this answer confirms in `confirm`. Capture amounts and thresholds in policy/role node details.",
+    `Extract a company knowledge graph update from an onboarding answer. Return new typed nodes (short labels, kebab-case ids) and edges connecting them to existing node ids (use "co" for the company). List ids of existing inferred nodes this answer confirms in confirm. Capture amounts and thresholds in policy/role node details. Shape: {"nodes": [{"id": "adani-wilmar", "type": "vendor", "label": "Adani Wilmar", "detail": "edible oil"}], "edges": [{"src": "co", "dst": "adani-wilmar", "label": "buys from"}], "confirm": []}. Node types: ${NODE_TYPES.join(", ")}.`,
     JSON.stringify({ question: last?.content, answer: text, existing }),
     800,
   );
   if (out) {
-    for (const n of out.nodes) addNode(companyId, { id: slug(n.id), type: n.type, label: n.label, detail: n.detail }, "confirmed", "interview");
+    for (const n of out.nodes) addNode(companyId, { id: slug(n.id), type: n.type, label: n.label, detail: n.detail ?? null }, "confirmed", "interview");
     for (const e of out.edges) {
       const s = existing.find((x) => x.id === e.src) ? e.src : slug(e.src);
       const d = existing.find((x) => x.id === e.dst) ? e.dst : slug(e.dst);
@@ -215,14 +219,14 @@ export async function proposeTeam(companyId: string) {
 
   let reasons: Record<string, string> = {};
   const llm = await json(
-    z.object({ agents: z.array(z.object({ id: z.string(), name: z.string().optional(), reason: z.string() })) }),
-    "You form an autonomous finance agent team for a company. Given candidate roles, the data found and the interview, write a one-line reason per role that cites this company's specifics (counterparties, systems, pains). Optionally rename a role to fit the company (e.g. 'Milk Procurement Auditor'). Keep ids unchanged.",
+    z.object({ agents: capped(z.preprocess((v: any) => (v && typeof v === "object" ? { id: v.id ?? v.role ?? v.archetype, name: v.name, reason: v.reason ?? v.why } : v), z.object({ id: z.coerce.string(), name: z.string().nullish(), reason: z.string() })).catch(null as never), 12).transform((a) => a.filter(Boolean)) }),
+    `You form an autonomous finance agent team for a company. Given candidate roles, the data found and the interview, write a one-line reason per role that cites this company's specifics (counterparties, systems, pains). Optionally rename a role to fit the company. Keep ids unchanged. Shape: {"agents": [{"id": "<candidate id>", "name": "optional new name", "reason": "one line"}]}`,
     JSON.stringify({ company: c.name, candidates: scored.map((s) => ({ id: s.a.id, name: s.a.name, role: s.a.role })), data, interview: transcript.slice(0, 3000) }),
     700,
   );
   const names: Record<string, string> = {};
-  if (llm) for (const x of llm.agents) { reasons[x.id] = x.reason; if (x.name) names[x.id] = x.name; }
-  else
+  if (llm?.agents.length) for (const x of llm.agents) { reasons[x.id] = x.reason; if (x.name) names[x.id] = x.name; }
+  if (!llm?.agents.length)
     reasons = Object.fromEntries(
       scored.map((s) => {
         const d = data.find((x) => s.a.handles.some((h) => PIPELINES[h] && triggerKindOf(h) === x.kind));
